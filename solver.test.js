@@ -354,8 +354,8 @@ test('hard minimum coverage audit reports every under-filled calendar day and ni
     shift_type: 'day', covered: 0, minimum: 3, shortfall: 3,
   });
   assert.deepEqual(result.coverageShortfalls[1], {
-    date: '2026-02-01', department_id: 'ISOC', shift_code: 'night',
-    covered: 0, minimum: 3, shortfall: 3,
+    date: '2026-02-01', department_id: 'ISOC', shift_code: 'N',
+    shift_type: 'night', covered: 0, minimum: 3, shortfall: 3,
   });
   assert.ok(result.warnings.some(warning => warning.includes('HARD MINIMUM NOT MET')));
 });
