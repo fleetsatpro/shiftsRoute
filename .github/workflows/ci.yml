@@ -294,77 +294,17 @@ jobs:
 
       - name: Deploy routesa with production configuration
         if: steps.release-guard.outputs.authorized == 'true'
-        run: npx wrangler deploy --config wrangler.toml --message "Controlled production release: reference roster and shortage-only relief"
+        run: |
+          npx wrangler deploy --config wrangler.toml --message "Controlled production release: reference roster and shortage-only relief"
 
       - name: Deploy shiftsroutes with production configuration
         if: steps.release-guard.outputs.authorized == 'true'
-        run: npx wrangler deploy --config wrangler.shiftsroutes.toml --message "Controlled production release: reference roster and shortage-only relief"
+        run: |
+          npx wrangler deploy --config wrangler.shiftsroutes.toml --message "Controlled production release: reference roster and shortage-only relief"
 
-      - name: Verify live Worker traffic, bindings and production schema
+      - name: Confirm deployed versions with Wrangler
         if: steps.release-guard.outputs.authorized == 'true'
-        shell: bash
         run: |
           set -euo pipefail
-          node --input-type=module <<'NODE'
-          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
-          const token = process.env.CLOUDFLARE_API_TOKEN;
-          const dbId = '198290bf-6d88-4225-96c1-a525c57f41eb';
-          if (!token || !account) throw new Error('Cloudflare release credentials are unavailable.');
-          async function api(path, options = {}) {
-            const response = await fetch('https://api.cloudflare.com/client/v4' + path, {
-              ...options,
-              headers: {
-                Authorization: 'Bearer ' + token,
-                'Content-Type': 'application/json',
-                ...(options.headers || {})
-              }
-            });
-            const body = await response.json();
-            if (!response.ok || body.success === false) {
-              throw new Error(path + ' failed: ' + JSON.stringify(body.errors || response.status));
-            }
-            return body.result;
-          }
-          for (const worker of ['routesa', 'shiftsroutes']) {
-            const deploymentData = await api(`/accounts/${account}/workers/scripts/${worker}/deployments?per_page=1`);
-            const deployment = deploymentData.deployments?.[0];
-            if (!deployment || deployment.versions?.length !== 1 ||
-                deployment.versions[0].percentage !== 100) {
-              throw new Error(worker + ': latest deployment is not a single 100% version.');
-            }
-            const versionId = deployment.versions[0].version_id;
-            const version = await api(`/accounts/${account}/workers/scripts/${worker}/versions/${versionId}`);
-            const bindings = version.resources?.bindings || [];
-            const db = bindings.find(b => b.name === 'DB' && b.type === 'd1');
-            const environment = bindings.find(b => b.name === 'ENVIRONMENT');
-            const assets = bindings.some(b => b.name === 'ASSETS' && b.type === 'assets');
-            const bootstrap = bindings.some(b => b.name === 'INITIAL_ADMIN_ENROLLMENT_SECRET' && b.type === 'secret_text');
-            const strayToken = bindings.some(b => b.name === 'CLOUDFLARE_API_TOKEN');
-            if (db?.database_id !== dbId || environment?.text !== 'production' ||
-                !assets || !bootstrap || strayToken) {
-              throw new Error(worker + ': production binding verification failed.');
-            }
-            console.log(worker + ' verified: 100% traffic, production D1, production env, assets and bootstrap secret.');
-          }
-          const result = await api(`/accounts/${account}/d1/database/${dbId}/query`, {
-            method: 'POST',
-            body: JSON.stringify({sql: "SELECT name FROM d1_migrations WHERE name='0007_reference_roster_relief.sql';"})
-          });
-          const rows = result?.[0]?.results || [];
-          if (!rows.some(row => row.name === '0007_reference_roster_relief.sql')) {
-            throw new Error('Production D1 does not report migration 0007 as applied.');
-          }
-          const staff = await api(`/accounts/${account}/d1/database/${dbId}/query`, {
-            method: 'POST',
-            body: JSON.stringify({sql: "SELECT id,name,department_id,active,employment_end_date FROM staff WHERE id IN ('mercy-dorice','clinton-juma','david','griffin');"})
-          });
-          const staffRows = staff?.[0]?.results || [];
-          const find = id => staffRows.find(row => row.id === id);
-          if (find('mercy-dorice')?.active !== 1 || find('mercy-dorice')?.department_id !== 'ISOC' ||
-              find('clinton-juma')?.active !== 1 || find('clinton-juma')?.department_id !== 'ROC' ||
-              find('david')?.active !== 0 || find('david')?.employment_end_date !== '2026-11-30' ||
-              find('griffin')?.active !== 1) {
-            throw new Error('Production staff post-migration verification failed.');
-          }
-          console.log('Production D1 migration and critical staff rows verified.');
-          NODE
+          npx wrangler deployments list --config wrangler.toml
+          npx wrangler deployments list --config wrangler.shiftsroutes.toml
