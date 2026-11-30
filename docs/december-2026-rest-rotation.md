@@ -59,3 +59,6 @@ Migration `0012_relief_shortage_leave_accounting.sql` aligns database capacity g
 
 
 Migration `0014_patrick_isoc_day_relief_qualification.sql` adds Patrick's day-only, relief-only ISOC qualification so the Hilda/Patrick manager pair can cover a verified day shortage on either desk without entering the normal controller pool.
+
+
+Migration `0015_duty_ops_coverage_metadata_guard.sql` allows primary Duty Ops cover to persist its receiving desk and shift metadata while retaining a separate exact-match check against the named manager's Duty Ops rota assignment.
