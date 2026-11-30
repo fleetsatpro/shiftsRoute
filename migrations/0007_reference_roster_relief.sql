@@ -743,6 +743,7 @@ BEGIN
         ORDER BY sc.generated_at DESC LIMIT 1
       )
       AND sa.date = NEW.duty_date
+      AND EXISTS (SELECT 1 FROM staff s WHERE s.id=sa.staff_id AND s.active=1)
       AND sa.shift_code NOT IN ('O','L','PL','ML','SL','T')
       AND (
         (sa.coverage_department_id = NEW.target_department_id AND sa.coverage_shift_code = NEW.shift_code)
@@ -809,6 +810,7 @@ BEGIN
         ORDER BY sc.generated_at DESC LIMIT 1
       )
       AND sa.date = NEW.duty_date
+      AND EXISTS (SELECT 1 FROM staff s WHERE s.id=sa.staff_id AND s.active=1)
       AND sa.shift_code NOT IN ('O','L','PL','ML','SL','T')
       AND (
         (sa.coverage_department_id = NEW.target_department_id AND sa.coverage_shift_code = NEW.shift_code)
