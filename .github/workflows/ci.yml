@@ -363,6 +363,19 @@ jobs:
         if: steps.release-guard.outputs.authorized == 'true'
         run: npm install --no-audit --no-fund
 
+      - name: Verify Primary token before any credential writes
+        if: steps.release-guard.outputs.authorized == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRIMARY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f045c058c56890d76c10f78f0edfe679
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          identity="$(npx wrangler whoami 2>&1)"
+          printf '%s\\n' "$identity"
+          printf '%s' "$identity" | grep -Fq 'f045c058c56890d76c10f78f0edfe679'
+
       - name: Generate one-time private origin credential
         if: steps.release-guard.outputs.authorized == 'true'
         shell: bash
