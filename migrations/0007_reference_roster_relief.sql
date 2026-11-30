@@ -623,6 +623,11 @@ BEFORE INSERT ON workforce_relief_assignments
 WHEN NEW.status IN ('pending','approved')
 BEGIN
   SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM departments d
+    WHERE d.id=NEW.target_department_id AND NEW.shift_code IN (d.day_code,d.night_code)
+  ) THEN RAISE(ABORT, 'Relief shift code does not belong to the receiving desk') END;
+
+  SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM schedules sc
     WHERE sc.month = substr(NEW.duty_date,1,7)
       AND sc.department_id = NEW.target_department_id
@@ -638,7 +643,7 @@ BEGIN
         ORDER BY sc.generated_at DESC LIMIT 1
       )
       AND sa.date = NEW.duty_date
-      AND sa.shift_code NOT IN ('O','L','PL','ML','SL')
+      AND sa.shift_code NOT IN ('O','L','PL','ML','SL','T')
       AND (
         (sa.coverage_department_id = NEW.target_department_id AND sa.coverage_shift_code = NEW.shift_code)
         OR (sa.coverage_department_id IS NULL AND sa.shift_code = NEW.shift_code)
@@ -677,9 +682,23 @@ BEGIN
 END;
 
 CREATE TRIGGER trg_relief_shortage_capacity_update
-BEFORE UPDATE OF status ON workforce_relief_assignments
-WHEN NEW.status IN ('pending','approved') AND OLD.status NOT IN ('pending','approved')
+BEFORE UPDATE OF status,duty_date,target_department_id,shift_code ON workforce_relief_assignments
+WHEN NEW.status IN ('pending','approved')
+  AND (OLD.status NOT IN ('pending','approved')
+    OR NEW.duty_date IS NOT OLD.duty_date
+    OR NEW.target_department_id IS NOT OLD.target_department_id
+    OR NEW.shift_code IS NOT OLD.shift_code)
 BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM departments d
+    WHERE d.id=NEW.target_department_id AND NEW.shift_code IN (d.day_code,d.night_code)
+  ) THEN RAISE(ABORT, 'Relief shift code does not belong to the receiving desk') END;
+
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM schedules sc
+    WHERE sc.month=substr(NEW.duty_date,1,7) AND sc.department_id=NEW.target_department_id
+  ) THEN RAISE(ABORT, 'Generate the receiving desk roster before requesting relief') END;
+
   SELECT CASE WHEN
     (
       SELECT COUNT(*) FROM shift_assignments sa
@@ -690,7 +709,7 @@ BEGIN
         ORDER BY sc.generated_at DESC LIMIT 1
       )
       AND sa.date = NEW.duty_date
-      AND sa.shift_code NOT IN ('O','L','PL','ML','SL')
+      AND sa.shift_code NOT IN ('O','L','PL','ML','SL','T')
       AND (
         (sa.coverage_department_id = NEW.target_department_id AND sa.coverage_shift_code = NEW.shift_code)
         OR (sa.coverage_department_id IS NULL AND sa.shift_code = NEW.shift_code)
