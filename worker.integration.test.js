@@ -637,6 +637,15 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       method: 'POST', headers: { cookie: griffinCookie },
     });
     assert.equal(futureIsocPublish.status, 200, await futureIsocPublish.clone().text());
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "INSERT INTO schedules (id,month,generated_at,status,notes,department_id) " +
+      "VALUES ('bypass-published-insert','2027-04','2027-04-01T00:00:00.000Z','published','bypass','ISOC');"
+    ], persistDir), /Create schedules as drafts/i);
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "INSERT INTO shift_assignments (id,schedule_id,staff_id,date,shift_code,is_manual_override) " +
+      "VALUES ('bypass-published-assignment','" + futureIsoc.schedule_id + "','" + newHireData.id +
+      "','2027-02-28','D',0);"
+    ], persistDir), /Published schedules are immutable/i);
 
     const futureSce = await generateForMonth('2027-02', 'SCE');
     assert.deepEqual(futureSce.coverage_shortfalls, [],
