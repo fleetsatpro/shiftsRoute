@@ -5,13 +5,25 @@ Cloudflare Workers + D1.
 
 ---
 
-## Current rollout — 27 November 2026
+## Current rollout — 30 November 2026
 
-The production Worker has the authentication/PBKDF2 compatibility correction and the
-production D1 database has migrations 0001–0006 recorded. The reference-roster changes
-in PR #5 add migration 0007 and are still awaiting validation and explicit release
-approval. Do not apply 0007 to production, merge this PR, or deploy the branch as part
-of routine review.
+The reference-roster and shortage-only relief release is live. PR #5 was merged into
+`main`, migration `0007_reference_roster_relief.sql` was applied once to production
+D1 `raw-ter-shift`, and the release workflow completed its backup, migration,
+postflight and Worker deployment steps.
+
+Production Workers `routesa` (v165) and `shiftsroutes` (v129) run in the Shifts Cflr
+account and bind to the production D1 database. The public hostnames
+`wsishifts.sonalit.com` and `rocshift.sonalit.com` are routed in the Primary account
+through `shiftsroute-public-router`, which forwards to the production
+`shiftsroutes` Worker. See `wrangler.public-router.toml` and
+`public-router/worker.js`.
+
+The upstream `shiftsroutes` Worker has its `workers.dev` endpoint enabled for this
+cross-account bridge; Preview URLs remain disabled. The original domain records and
+Worker Domain attachments remain in the Primary account, with the explicit Worker
+routes taking precedence. The one-time bootstrap secret was preserved; the production
+`initial_admin_enrolled` latch is already claimed.
 
 ## What's new (production build)
 
@@ -75,8 +87,8 @@ The isolated non-production database is **`raw-ter-shift-preview`**. The
 `routesa` and `shiftsroutes` preview configurations bind to this database.
 Always inspect its `d1_migrations` table before applying a migration. CI also
 runs every migration against a fresh local D1 database. The production database
-is **not** untouched: migrations 0001–0006 have already been applied to
-`raw-ter-shift`; PR #5's migration 0007 is not yet released.
+is **not** untouched: migrations 0001–0007 have been applied to
+`raw-ter-shift`.
 
 Non-production Workers Builds upload unpublished versions using
 `wrangler.routesa.preview.toml` or `wrangler.shiftsroutes.preview.toml`.
@@ -84,10 +96,10 @@ These configurations use the preview database and disable Workers.dev and
 version-preview URLs. The branch build command is `wrangler versions upload`,
 which uploads a version without deploying it to traffic.
 
-The default-branch triggers remain production deployment triggers. They run
-`wrangler deploy` against the production configuration when `main` is built;
-merging this PR is therefore a production-release action and must happen only
-after production migrations, secrets, and release checks have been approved.
+The default-branch workflow runs CI on pushes. Its production-release job proceeds
+only for the explicit release commit message prefix
+`release(production): shiftsRoute 0007`. Ordinary documentation or maintenance
+commits do not trigger a production deployment.
 
 ### 3. Apply ordered migrations
 
@@ -116,10 +128,9 @@ Migration 0007 (in PR #5) adds typed leave/trainee/FSA semantics, effective
 relief-only qualifications, audited shortage-bound cross-desk deployments,
 personal cross-desk roster data and workforce rotation support.
 
-Production D1 raw-ter-shift has migrations 0001–0006 recorded. Migration
-0007 is pending review and must only be applied after the PR is validated and
-the release is explicitly authorized. Never replay the earlier migrations
-against populated production tables.
+Production D1 `raw-ter-shift` has migrations 0001–0007 recorded. Migration 0007
+is already applied; never replay the earlier migrations against populated
+production tables.
 
 Set the Worker secret `INITIAL_ADMIN_ENROLLMENT_SECRET` before first use. Use a
 long random secret (at least 32 random bytes) and deliver it securely to the
@@ -229,11 +240,12 @@ requests and approve or reject them from the same tab.
 - Non-production Workers Builds upload unpublished versions to `routesa` and
   `shiftsroutes` using isolated preview D1 configuration; no branch build
   deploys traffic or writes to the production database.
-- Production D1 `raw-ter-shift` has migrations 0001–0006 applied. Migration
-  0007 is pending explicit release approval.
-- Default-branch Workers Builds are production release triggers. Review this PR
-  and its database migration plan before merging; no production migration,
-  credential issuance or Worker deployment is performed by this branch.
+- Production D1 `raw-ter-shift` has migrations 0001–0007 applied.
+- Production releases are authorized only by the dedicated release commit guard.
+  Migration 0007's pre-migration SQL backup is retained as a GitHub Actions artifact.
+- `shiftsroute-public-router` in the Primary account routes both public hostnames
+  to the Shifts Cflr production Worker; its source and Wrangler route configuration
+  are tracked in this repository.
 
 ## Required environment configuration
 
