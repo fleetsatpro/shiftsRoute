@@ -619,13 +619,13 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(clintonData.my_shift_details[clintonDate].coverage_shift_code, 'D');
 
     // The same Field Supervisor can also relieve SCE/SCM on night duty.
-    const sceNightDate = [...new Set(sceWithGriffinRelief.assignments
+    const sceNightDate = [...new Set(sceWithWayneRelief.assignments
       .filter(row => row.department_id === 'SCE' && row.shift_code === 'NC')
       .map(row => row.date))]
       .find(date => Math.abs(Date.parse(date + 'T00:00:00Z') - Date.parse(clintonDate + 'T00:00:00Z')) > 2 * 86400000);
     assert.ok(sceNightDate, 'fixture needs a second SCE night shift outside the first FSA deployment window');
     wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE shift_assignments SET shift_code='O' WHERE schedule_id='" + sceWithGriffinRelief.id +
+      "UPDATE shift_assignments SET shift_code='O' WHERE schedule_id='" + sceWithWayneRelief.id +
       "' AND date='" + sceNightDate + "' AND shift_code='NC';"
     ], persistDir);
     const sceNightRequest = await requestRelief(hildaCookie, 'clinton-juma', sceNightDate, {
