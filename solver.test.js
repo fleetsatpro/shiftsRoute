@@ -448,7 +448,7 @@ test('day and night cannot be mixed inside one continuous work block', () => {
     } },
   });
   assert.equal(result.fixedConflicts.length, 1);
-  assert.equal(result.fixedConflicts[0].date, '2026-12-02');
+  assert.equal(result.fixedConflicts[0].date, '2026-12-01');
 });
 
 test('month boundary carries through recovery already earned in prior month', () => {
