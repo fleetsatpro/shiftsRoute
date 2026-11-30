@@ -551,7 +551,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     const wayneRoster = await wayneRosterResponse.json();
     assert.equal(wayneRoster.my_shifts[wayneReliefDate], 'DC');
     assert.equal(wayneRoster.my_shift_details[wayneReliefDate].coverage_department_id, 'SCE',
-      'Wayne's own roster shows the approved SCE cross-desk deployment');
+      "Wayne's own roster shows the approved SCE cross-desk deployment");
     // Clinton's approved FSA assignment must be visible in his own staff scope.
     const clintonCookie = await enrollAccount('clinton-juma', '624813', enrollmentCodes['clinton-juma']);
     const clintonEmptyRoster = await fetch(baseUrl + '/api/workforce/my-roster?month=2026-12', { headers: { cookie: clintonCookie } });
