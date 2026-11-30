@@ -624,10 +624,18 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       .map(row => row.date))]
       .find(date => Math.abs(Date.parse(date + 'T00:00:00Z') - Date.parse(clintonDate + 'T00:00:00Z')) > 2 * 86400000);
     assert.ok(sceNightDate, 'fixture needs a second SCE night shift outside the first FSA deployment window');
-    wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE shift_assignments SET shift_code='O' WHERE schedule_id='" + sceWithWayneRelief.id +
-      "' AND date='" + sceNightDate + "' AND shift_code='NC';"
-    ], persistDir);
+    const absentSceNightWorker = sceWithWayneRelief.assignments.find(row =>
+      row.date === sceNightDate && row.shift_code === 'NC' && row.department_id === 'SCE');
+    assert.ok(absentSceNightWorker, 'fixture needs the actual SCE night controller who is absent');
+    const sceNightLeave = await fetch(baseUrl + '/api/leave', {
+      method: 'POST',
+      headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: absentSceNightWorker.staff_id, date: sceNightDate,
+        status: 'approved', leave_type: 'SL',
+      }),
+    });
+    assert.equal(sceNightLeave.status, 201, await sceNightLeave.clone().text());
     const sceNightRequest = await requestRelief(hildaCookie, 'clinton-juma', sceNightDate, {
       target_department_id: 'SCE', shift_code: 'NC', display_code: 'FSA',
     });
