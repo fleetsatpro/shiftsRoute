@@ -345,6 +345,47 @@ CREATE TRIGGER IF NOT EXISTS trg_relief_no_leave_or_training_insert
 BEFORE INSERT ON workforce_relief_assignments
 WHEN NEW.status IN ('pending','approved')
 BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM staff s
+    LEFT JOIN departments home ON home.id=s.department_id
+    WHERE s.id=NEW.staff_id AND s.active=1
+      AND s.department_id<>NEW.target_department_id
+      AND (
+        home.operational_team=1
+        OR EXISTS (
+          SELECT 1 FROM workforce_staff_designations d
+          WHERE d.staff_id=s.id AND d.designation='Field Supervisor' AND d.relief_capable=1
+        )
+      )
+  ) THEN RAISE(ABORT, 'Only active, eligible cross-desk controllers or Field Supervisors can receive relief') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM staff s
+    JOIN departments home ON home.id=s.department_id
+    WHERE s.id=NEW.staff_id AND home.operational_team=1
+  ) AND NOT EXISTS (
+    SELECT 1 FROM staff_department_qualifications q
+    JOIN staff s ON s.id=q.staff_id
+    WHERE q.staff_id=NEW.staff_id AND q.department_id=s.department_id
+      AND q.relief_only=0 AND q.effective_from<=NEW.duty_date
+      AND (q.effective_to IS NULL OR q.effective_to>=NEW.duty_date)
+  ) THEN RAISE(ABORT, 'A current verified home-desk qualification is required for relief') END;
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM staff_department_qualifications q
+    WHERE q.staff_id=NEW.staff_id AND q.department_id=NEW.target_department_id
+      AND q.relief_only=1 AND q.effective_from<=NEW.duty_date
+      AND (q.effective_to IS NULL OR q.effective_to>=NEW.duty_date)
+      AND ((NEW.shift_code IN ('D','DC') AND q.can_day=1)
+        OR (NEW.shift_code IN ('N','NC') AND q.can_night=1))
+  ) THEN RAISE(ABORT, 'An effective relief-only qualification for the target shift is required') END;
+  SELECT CASE WHEN NEW.shift_code IN ('N','NC') AND EXISTS (
+    SELECT 1 FROM staff_shift_policies p
+    WHERE p.staff_id=NEW.staff_id AND p.night_mode<>'allowed'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM staff_shift_policies p
+    JOIN workforce_shift_exceptions e ON e.staff_id=p.staff_id
+    WHERE p.staff_id=NEW.staff_id AND p.night_mode='exception_only'
+      AND e.date=NEW.duty_date AND e.shift_code=NEW.shift_code AND e.status='approved'
+  ) THEN RAISE(ABORT, 'Night relief requires an allowed policy or approved date-specific exception') END;
   SELECT CASE WHEN EXISTS (
     SELECT 1 FROM workforce_staff_designations d
     WHERE d.staff_id=NEW.staff_id AND d.designation='Field Supervisor' AND d.relief_capable=1
@@ -385,6 +426,47 @@ CREATE TRIGGER IF NOT EXISTS trg_relief_no_leave_or_training_update
 BEFORE UPDATE OF staff_id,duty_date,status,target_department_id,shift_code,display_code ON workforce_relief_assignments
 WHEN NEW.status IN ('pending','approved')
 BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM staff s
+    LEFT JOIN departments home ON home.id=s.department_id
+    WHERE s.id=NEW.staff_id AND s.active=1
+      AND s.department_id<>NEW.target_department_id
+      AND (
+        home.operational_team=1
+        OR EXISTS (
+          SELECT 1 FROM workforce_staff_designations d
+          WHERE d.staff_id=s.id AND d.designation='Field Supervisor' AND d.relief_capable=1
+        )
+      )
+  ) THEN RAISE(ABORT, 'Only active, eligible cross-desk controllers or Field Supervisors can receive relief') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM staff s
+    JOIN departments home ON home.id=s.department_id
+    WHERE s.id=NEW.staff_id AND home.operational_team=1
+  ) AND NOT EXISTS (
+    SELECT 1 FROM staff_department_qualifications q
+    JOIN staff s ON s.id=q.staff_id
+    WHERE q.staff_id=NEW.staff_id AND q.department_id=s.department_id
+      AND q.relief_only=0 AND q.effective_from<=NEW.duty_date
+      AND (q.effective_to IS NULL OR q.effective_to>=NEW.duty_date)
+  ) THEN RAISE(ABORT, 'A current verified home-desk qualification is required for relief') END;
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM staff_department_qualifications q
+    WHERE q.staff_id=NEW.staff_id AND q.department_id=NEW.target_department_id
+      AND q.relief_only=1 AND q.effective_from<=NEW.duty_date
+      AND (q.effective_to IS NULL OR q.effective_to>=NEW.duty_date)
+      AND ((NEW.shift_code IN ('D','DC') AND q.can_day=1)
+        OR (NEW.shift_code IN ('N','NC') AND q.can_night=1))
+  ) THEN RAISE(ABORT, 'An effective relief-only qualification for the target shift is required') END;
+  SELECT CASE WHEN NEW.shift_code IN ('N','NC') AND EXISTS (
+    SELECT 1 FROM staff_shift_policies p
+    WHERE p.staff_id=NEW.staff_id AND p.night_mode<>'allowed'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM staff_shift_policies p
+    JOIN workforce_shift_exceptions e ON e.staff_id=p.staff_id
+    WHERE p.staff_id=NEW.staff_id AND p.night_mode='exception_only'
+      AND e.date=NEW.duty_date AND e.shift_code=NEW.shift_code AND e.status='approved'
+  ) THEN RAISE(ABORT, 'Night relief requires an allowed policy or approved date-specific exception') END;
   SELECT CASE WHEN EXISTS (
     SELECT 1 FROM workforce_staff_designations d
     WHERE d.staff_id=NEW.staff_id AND d.designation='Field Supervisor' AND d.relief_capable=1
