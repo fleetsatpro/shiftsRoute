@@ -227,7 +227,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       "INSERT INTO shift_assignments (id,schedule_id,staff_id,date,shift_code,is_manual_override) " +
       "SELECT 'prior-off-' || staff.id || '-' || days.n,'prior-off-only',staff.id," +
       "'2026-11-' || printf('%02d',days.n),'O',0 FROM staff CROSS JOIN days " +
-      "WHERE staff.id IN ('hilda','mukasa');"
+      "WHERE staff.id IN ('hilda','patrick');"
     ], persistDir);
 
     const rotaGenerate = await fetch(baseUrl + '/api/workforce/duty-rota/generate', {
@@ -243,8 +243,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     const rotaRows = await rotaResponse.json();
     assert.equal(rotaRows.length, 31);
     assert.ok(rotaRows.every(row => row.manager_staff_id && row.status === 'assigned'));
-    assert.ok(rotaRows.some(row => row.coverage_department_id === 'ISOC'));
-    assert.ok(rotaRows.some(row => row.coverage_department_id === 'SCE'));
+    assert.ok(rotaRows.every(row => row.coverage_department_id === 'SCE'),
+      'the primary Duty Ops rota supplies SCE day cover; ISOC is maintained by its own 3D/3N rotation');
+    assert.deepEqual(new Set(rotaRows.map(row => row.manager_staff_id)), new Set(['hilda','patrick']));
 
     const malformedManualRota = await fetch(baseUrl + '/api/workforce/duty-rota', {
       method: 'POST', headers: { cookie: griffinCookie, 'content-type': 'application/json' },
@@ -253,10 +254,14 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(malformedManualRota.status, 400, await malformedManualRota.clone().text());
     const validManualRota = await fetch(baseUrl + '/api/workforce/duty-rota', {
       method: 'POST', headers: { cookie: griffinCookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ duty_date: '2027-01-02', manager_staff_id: 'hilda', assignment_type: 'floating', reason: 'Valid manual coverage regression test' }),
+      body: JSON.stringify({
+        duty_date: '2027-01-02', manager_staff_id: 'patrick',
+        assignment_type: 'team_cover', coverage_department_id: 'SCE',
+        reason: 'Pattern-authorised primary SCE day cover',
+      }),
     });
     assert.equal(validManualRota.status, 201, await validManualRota.clone().text());
-    for (const managerId of ['hilda','mukasa']) {
+    for (const managerId of ['hilda','patrick']) {
       let streak = 0;
       for (const row of rotaRows) {
         if (row.manager_staff_id === managerId) streak++;
@@ -320,6 +325,60 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     };
     const initialSce = await generateDepartment('SCE');
     const initialIsoc = await generateDepartment('ISOC');
+
+    // Patrick is off on 19–23 December after his 14–18 December duty block.
+    // On 23 December four full recovery days precede relief, and his next
+    // primary block is 24–27 December; relief plus that block is five duties.
+    const managerReliefDate = '2026-12-23';
+    const hildaAbsence = await fetch(baseUrl + '/api/leave', {
+      method: 'POST',
+      headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'hilda', date: managerReliefDate, status: 'approved', leave_type: 'SL',
+      }),
+    });
+    assert.equal(hildaAbsence.status, 201, await hildaAbsence.clone().text());
+
+    const patrickManagerRelief = await fetch(baseUrl + '/api/workforce/relief-assignments', {
+      method: 'POST',
+      headers: { cookie: griffinCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'patrick', duty_date: managerReliefDate, target_department_id: 'SCE',
+        shift_code: 'DC', display_code: 'DC',
+        reason: 'Primary manager absent; second manager covers verified SCE day shortage',
+      }),
+    });
+    assert.equal(patrickManagerRelief.status, 201, await patrickManagerRelief.clone().text());
+    const patrickReliefRecord = await patrickManagerRelief.json();
+    const patrickReliefApproval = await fetch(baseUrl + '/api/workforce/relief-assignments/' + patrickReliefRecord.id, {
+      method: 'PATCH',
+      headers: { cookie: griffinCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'approved' }),
+    });
+    assert.equal(patrickReliefApproval.status, 200, await patrickReliefApproval.clone().text());
+
+    const managerRelievedSce = await generateDepartment('SCE');
+    const patrickSceReliefRow = managerRelievedSce.assignments.find(row =>
+      row.staff_id === 'patrick' && row.date === managerReliefDate && row.shift_code === 'DC'
+      && row.coverage_department_id === 'SCE' && row.coverage_shift_code === 'DC');
+    assert.ok(patrickSceReliefRow,
+      'Patrick’s approved same-desk SCE relief must pass the D1 trigger and reach the roster');
+    const managerDayCount = managerRelievedSce.assignments.filter(row =>
+      row.date === managerReliefDate && row.coverage_department_id === 'SCE'
+      && (row.coverage_shift_code || row.shift_code) === 'DC'
+      && !['O','L','PL','ML','SL'].includes(row.shift_code)).length;
+    assert.ok(managerDayCount >= 2, 'the second manager must fill the genuine SCE day shortage');
+
+    const updatedDutyRotaResponse = await fetch(baseUrl + '/api/workforce/duty-rota?month=2026-12', {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(updatedDutyRotaResponse.status, 200);
+    const updatedDutyRota = await updatedDutyRotaResponse.json();
+    const absentPrimary = updatedDutyRota.find(row => row.duty_date === managerReliefDate);
+    assert.equal(absentPrimary?.status, 'exception',
+      'Hilda’s primary rota row remains an explicit exception because she is on leave');
+    assert.equal(absentPrimary?.manager_staff_id, null,
+      'Patrick’s separate relief does not rewrite Hilda’s primary manager record');
     for (const [schedule, departmentId] of [[initialSce, 'SCE'], [initialIsoc, 'ISOC']]) {
       for (const row of schedule.assignments.filter(item => item.role === 'duty_ops_manager' && item.shift_code !== 'O')) {
         assert.ok(rotaRows.some(duty => duty.manager_staff_id === row.staff_id
