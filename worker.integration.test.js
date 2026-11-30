@@ -712,13 +712,12 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     });
     assert.equal(plannedLeave.status, 201, await plannedLeave.clone().text());
 
-    // Pending leave is removed from the next draft allocation. Duty Ops can
-    // request shortage-only relief, independently approve it, publish the
-    // replacement roster, and only then approve the leave.
+    // Pending leave is treated as a planned absence during draft generation.
+    // The solver must backfill from other qualified primary staff before the
+    // roster is publishable; leave approval then preserves the same floor.
     const pendingLeaveDraft = await generateForMonth('2027-02', 'ISOC');
-    assert.ok(pendingLeaveDraft.coverage_shortfalls.some(item =>
-      item.date === publishedDayAssignment.date && item.shift_type === 'day'
-      && item.covered === 2 && item.minimum === 3));
+    assert.deepEqual(pendingLeaveDraft.coverage_shortfalls, [],
+      'the solver should reallocate qualified staff to cover the planned absence');
     const pendingLeaveDraftRoster = await fetch(baseUrl + '/api/schedules/' + pendingLeaveDraft.schedule_id, {
       headers: { cookie: griffinCookie },
     });
@@ -728,32 +727,10 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       row.staff_id === publishedDayAssignment.staff_id && row.date === publishedDayAssignment.date)?.shift_code, 'SL',
     'pending leave must be represented as an absence in the draft roster');
 
-    const plannedReliefResponse = await requestRelief(hildaCookie, 'clinton-juma', publishedDayAssignment.date, {
-      target_department_id: 'ISOC', shift_code: 'D', display_code: 'FSA',
-    });
-    assert.equal(plannedReliefResponse.status, 201, await plannedReliefResponse.clone().text());
-    const plannedRelief = await plannedReliefResponse.json();
-    const plannedReliefApproval = await fetch(baseUrl + '/api/workforce/relief-assignments/' + plannedRelief.id, {
-      method: 'PATCH', headers: { cookie: griffinCookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'approved' }),
-    });
-    assert.equal(plannedReliefApproval.status, 200, await plannedReliefApproval.clone().text());
-
-    const relievedDraft = await generateForMonth('2027-02', 'ISOC');
-    assert.deepEqual(relievedDraft.coverage_shortfalls, [],
-      'approved FSA relief must fill the planned absence without breaching the daily floor');
-    const relievedDraftResponse = await fetch(baseUrl + '/api/schedules/' + relievedDraft.schedule_id, {
-      headers: { cookie: griffinCookie },
-    });
-    const relievedRoster = await relievedDraftResponse.json();
-    assert.equal(relievedRoster.assignments.find(row =>
-      row.staff_id === 'clinton-juma' && row.date === publishedDayAssignment.date)?.shift_code, 'FSA');
-    assert.equal(relievedRoster.assignments.find(row =>
-      row.staff_id === publishedDayAssignment.staff_id && row.date === publishedDayAssignment.date)?.shift_code, 'SL');
-    const relievedPublish = await fetch(baseUrl + '/api/schedules/' + relievedDraft.schedule_id + '/publish', {
+    const pendingLeavePublish = await fetch(baseUrl + '/api/schedules/' + pendingLeaveDraft.schedule_id + '/publish', {
       method: 'POST', headers: { cookie: griffinCookie },
     });
-    assert.equal(relievedPublish.status, 200, await relievedPublish.clone().text());
+    assert.equal(pendingLeavePublish.status, 200, await pendingLeavePublish.clone().text());
 
     const approvedLeave = await fetch(baseUrl + '/api/leave', {
       method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
@@ -766,7 +743,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     });
     assert.equal(approvedLeave.status, 201, await approvedLeave.clone().text());
 
-    const protectedDayAssignment = relievedRoster.assignments.find(row =>
+    const protectedDayAssignment = plannedRoster.assignments.find(row =>
       row.date === publishedDayAssignment.date && row.shift_code === 'D'
       && row.staff_id !== publishedDayAssignment.staff_id);
     assert.ok(protectedDayAssignment, 'the replacement roster must retain independent day controllers');
