@@ -1172,7 +1172,17 @@ export default {
           const targetLevel = await env.DB.prepare('SELECT authority_level FROM role_hierarchy WHERE role = ?').bind(target?.role || 'staff').first();
           const actorLevel = await env.DB.prepare('SELECT authority_level FROM role_hierarchy WHERE role = ?').bind(me.role).first();
           if (me.role !== 'admin' && (targetLevel?.authority_level ?? 0) >= (actorLevel?.authority_level ?? 0)) return json({ error: 'You cannot deactivate an account at or above your authority level' }, { status: 403 });
-          await env.DB.prepare('UPDATE staff SET active = 0 WHERE id = ?').bind(staffId).run();
+          try {
+            await env.DB.prepare('UPDATE staff SET active = 0 WHERE id = ?').bind(staffId).run();
+          } catch (error) {
+            const message = String(error?.message || error);
+            if (/published shift below|minimum staffing/i.test(message)) {
+              return json({
+                error: 'This controller is assigned to a published roster. Arrange replacement coverage, publish the new roster, then deactivate the account.',
+              }, { status: 409 });
+            }
+            throw error;
+          }
           await env.DB.prepare('DELETE FROM sessions WHERE staff_id = ?').bind(staffId).run();
           return json({ deactivated: true });
         }
