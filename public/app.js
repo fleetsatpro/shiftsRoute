@@ -625,10 +625,10 @@ async function loadHRWorkspace() {
   el('hrLeaveStaff').innerHTML = operationalStaff.map(person => `<option value="${escHtml(person.id)}">${escHtml(person.name)} · ${escHtml(person.department_id)}</option>`).join('');
   el('hrPolicyStaff').innerHTML = operationalStaff.map(person => `<option value="${escHtml(person.id)}">${escHtml(person.name)} · ${escHtml(person.department_id)}</option>`).join('');
   el('hrTraineeStaff').innerHTML = operationalStaff.map(person => `<option value="${escHtml(person.id)}">${escHtml(person.name)} · ${escHtml(person.department_id)}</option>`).join('');
-  el('hrRotationStaff').innerHTML = operationalStaff.filter(person => ['ISOC','SCE'].includes(person.department_id))
+  el('hrRotationStaff').innerHTML = operationalStaff.filter(person => ['ISOC','SCE'].includes(person.department_id) && !['duty_ops_manager','technical_assistant'].includes(person.role))
     .map(person => `<option value="${escHtml(person.id)}">${escHtml(person.name)} · ${escHtml(person.department_id)}</option>`).join('');
   el('hrRotationDept').innerHTML = overview.departments.map(department => `<option value="${escHtml(department.id)}">${escHtml(department.name)}</option>`).join('');
-  el('hrPolicyRows').innerHTML = policies.map(policy => `<div class="list-row"><strong>${escHtml(policy.staff_name)}</strong><span class="muted">${escHtml(policy.night_mode)} · max ${policy.max_consecutive_days} consecutive · rest ${policy.min_rest_hours}h</span></div>`).join('');
+  el('hrPolicyRows').innerHTML = policies.map(policy => `<div class="list-row"><strong>${escHtml(policy.staff_name)}</strong><span class="muted">${escHtml(policy.night_mode)} · max ${policy.max_consecutive_days} consecutive · ${policy.min_recovery_days ?? 4} full days off between blocks · rest target ${policy.min_rest_hours}h</span></div>`).join('');
   el('hrLeaveRows').innerHTML = leave.map(item => `<div class="list-row"><strong>${escHtml(item.date)}</strong> · ${escHtml(staff.find(person => person.id === item.staff_id)?.name || item.staff_id)} <span class="code-badge shift-${safeShiftCode(item.leave_type || 'L')}">${escHtml(item.leave_type || 'L')}</span> <span class="muted">${escHtml(item.status)}</span></div>`).join('') || '<p class="muted">No leave recorded for this month.</p>';
   el('hrTraineeRows').innerHTML = markers.map(item => `<div class="list-row"><strong>${escHtml(item.date)}</strong> · ${escHtml(item.staff_name)} <span class="code-badge shift-T">T</span> <span class="muted">${escHtml(item.reason)}</span></div>`).join('') || '<p class="muted">No training assignments recorded for this month.</p>';
   el('hrRotationRows').innerHTML = rotationPatterns.map(item => `<div class="list-row"><strong>${escHtml(item.staff_name)}</strong> · ${escHtml(item.department_name)} <span class="muted">${escHtml(item.effective_from)}${item.effective_to ? " – " + escHtml(item.effective_to) : " · current"}</span><span class="code-badge">${escHtml((item.cycle_codes || []).join(' · '))}</span></div>`).join('') || '<p class="muted">No effective rotation patterns configured.</p>';
@@ -735,6 +735,7 @@ async function saveHrPolicy(event) {
     staff_id: el('hrPolicyStaff').value,
     night_mode: el('hrPolicyNight').value,
     max_consecutive_days: Number(el('hrPolicyStreak').value),
+    min_recovery_days: Number(el('hrPolicyRecovery').value),
     min_rest_hours: Number(el('hrPolicyRest').value),
   };
   try {

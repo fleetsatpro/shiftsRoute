@@ -1,0 +1,55 @@
+# Fatigue-aware roster and Duty Ops rotation
+
+## Effective date and purpose
+
+The proposed change effective 1 December 2026 replaces scattered single-day assignments with stable work blocks and meaningful recovery blocks. It addresses the staff feedback that the previous grid did not leave enough time to reset.
+
+## Roster rules
+
+- A work block remains on one shift type: day or night. A day block does not switch directly into a night block, or vice versa.
+- Maximum five consecutive workdays.
+- At least four complete calendar days off between work blocks. The proposed cycles use four- or five-day recovery blocks.
+- Pending and approved leave remain absences. A rotation workday never overrides leave. Any resulting shortage remains visible and blocks publication until properly covered.
+- Existing daily staffing floors are unchanged: ISOC 3 day / 3 night; SCE 2 day / 1 night.
+- Relief is a real additional workday across the employee's whole timeline, not a separate per-desk counter. It must be qualified, approved, tied to the actual shortage and recorded target shift, and preserve the recovery rule.
+
+## Core controller rotations
+
+### ISOC
+
+Eleven independent controllers are staggered on an 18-day cycle. Ten use 5 day shifts / 4 days off / 5 night shifts / 4 days off. One uses 4 day shifts / 5 days off / 4 night shifts / 5 days off. The phases are set to maintain exactly three day and three night controllers every date.
+
+Wayne is excluded from the independent ISOC headcount because his role is Technical Assistant.
+
+### SCE
+
+Four core controllers are staggered on a 20-day cycle: 5 day shifts / 5 off / 5 night shifts / 5 off. The phases maintain one core day and one core night controller every date. The single primary Duty Ops Manager covers the second day position, preserving the SCE 2 day / 1 night floor.
+
+## Duty Ops Managers
+
+Hilda and Patrick are the two named Duty Ops Managers for this rota. Their work is day-shift only. The complementary 18-day patterns give Hilda `DDDDOOOODDDDDOOOOO` (`D` = primary manager day, `O` = off); Patrick has the complement. Each therefore works alternating four- and five-day blocks with four- and five-day recovery blocks, and exactly one is on primary manager duty each date.
+
+A second manager may appear on the same day shift only as an explicitly approved reliever. The relief process must establish:
+1. the other named manager is the primary manager for that date (or their primary assignment is marked uncovered because of leave / a qualification exception);
+2. the reliever is on an off-cycle date and has completed at least four full recovery days;
+3. the receiving desk has a verified staffing shortage and the reliever has an effective target-desk day qualification; and
+4. the additional duty does not exceed five consecutive workdays or break the next planned work block.
+
+A manager cannot be manually placed on a recovery day as primary Duty Ops. If the scheduled manager has pending or approved leave, their primary slot is shown as uncovered. A second manager can fill an actual shortage only through the separately audited relief workflow.
+
+The existing Mukasa account and management role are preserved. Mukasa is not part of the named Hilda/Patrick two-person cycle.
+
+## Technical support roles
+
+- Wayne remains Technical Assistant and is never counted as an ordinary operational controller. He may only be deployed as an explicitly approved, cross-desk reliever when the receiving desk has a verified shortage and his effective qualification matches. Any night deployment additionally requires a separate approved date-specific exception.
+- Nehemiah is identified as Lead Technical, but no Nehemiah employee identity exists in the current production staff table. No account, department or permission is invented. His staff identity and department must be confirmed before adding the designation. He is not included in independent controller counts.
+
+## Enforcement
+
+The minimum full recovery days are stored in HR shift policy and enforced by the monthly solver, fixed rotation assignments, manual roster edits, shift-swap approval and cross-desk relief approval. The existing 11-hour rest target is retained separately but remains informational until actual shift start/end times are configured. The full calendar-day recovery interval is the rule enforced by this change.
+
+The Duty Ops rota is generated from effective-dated manager patterns, takes pending and approved leave into account, and writes an audit record per date. SCE schedule generation refreshes the manager rota before calculating coverage. No change lowers a department's existing floor.
+
+## Rollout boundary
+
+Migration `0009_fatigue_aware_roster_rotation.sql` adds the full-day recovery setting, manager designations and staggered rotation patterns. It must pass worker, D1 integration, desktop and mobile browser checks before release. This proposed change does not itself authorize a production migration, publication of a new live schedule or a production deployment.

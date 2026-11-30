@@ -254,11 +254,12 @@ export default {
           return { ok: false, status: 400, error: 'The selected shift code does not belong to the target desk' };
         }
         const person = await env.DB.prepare(
-          'SELECT s.id, s.name, s.department_id, s.active, d.night_rest_rule AS home_night_rest_rule ' +
+          'SELECT s.id, s.name, s.department_id, s.active, s.role, d.night_rest_rule AS home_night_rest_rule ' +
           'FROM staff s LEFT JOIN departments d ON d.id=s.department_id WHERE s.id = ?'
         ).bind(staff_id).first();
         if (!person?.active) return { ok: false, status: 404, error: 'Active employee not found' };
-        if (person.department_id === target_department_id) {
+        const isDutyOpsManager = person.role === 'duty_ops_manager';
+        if (person.department_id === target_department_id && !isDutyOpsManager) {
           return { ok: false, status: 409, error: 'This is the employee’s home desk; use the normal roster allocation instead of cross-team relief' };
         }
         const homeRotationCode = ['ISOC','SCE'].includes(person.department_id)
@@ -273,6 +274,33 @@ export default {
           'SELECT designation,relief_capable FROM workforce_staff_designations WHERE staff_id = ?'
         ).bind(staff_id).first();
         const isFieldSupervisor = fieldDesignation?.designation === 'Field Supervisor' && fieldDesignation.relief_capable === 1;
+        if (isDutyOpsManager) {
+          if (fieldDesignation?.designation !== 'Duty Ops Manager' || shift_code !== targetDepartment.day_code) {
+            return { ok: false, status: 409, error: 'Only a designated Duty Ops Manager can provide day-shift relief' };
+          }
+          const rotaCode = await getDutyOpsRotationCodeForDate(env.DB, staff_id, duty_date);
+          if (rotaCode !== 'O') {
+            return { ok: false, status: 409, error: 'A manager may relieve only on an off-cycle date, never during their primary manager duty' };
+          }
+          const primaryDuty = await env.DB.prepare(
+            "SELECT manager_staff_id,status FROM duty_ops_assignments WHERE duty_date=?"
+          ).bind(duty_date).first();
+          const { results: designatedManagers } = await env.DB.prepare(
+            "SELECT s.id FROM staff s JOIN workforce_staff_designations d ON d.staff_id=s.id " +
+            "WHERE s.active=1 AND s.role='duty_ops_manager' AND d.designation='Duty Ops Manager' AND s.id<>?"
+          ).bind(staff_id).all();
+          let patternPrimaryManager = null;
+          for (const manager of designatedManagers || []) {
+            if (await getDutyOpsRotationCodeForDate(env.DB, manager.id, duty_date) === 'MD') {
+              patternPrimaryManager = manager.id;
+              break;
+            }
+          }
+          if (!primaryDuty || !patternPrimaryManager || primaryDuty.manager_staff_id
+            && primaryDuty.manager_staff_id !== patternPrimaryManager) {
+            return { ok: false, status: 409, error: 'A manager may provide this relief only when the other named manager owns the primary day-duty cycle for that date' };
+          }
+        }
         if (!homeDepartment?.operational_team && !isFieldSupervisor) {
           return { ok: false, status: 409, error: 'Only a verified controller or formally designated Field Supervisor can receive cross-desk relief' };
         }
@@ -293,8 +321,9 @@ export default {
           'WHERE staff_id = ? AND department_id = ? AND effective_from <= ? ' +
           'AND (effective_to IS NULL OR effective_to >= ?) ORDER BY effective_from DESC LIMIT 1'
         ).bind(staff_id, target_department_id, duty_date, duty_date).first();
-        if (!qualification || qualification.relief_only !== 1) {
-          return { ok: false, status: 409, error: 'No effective relief-only qualification exists for this employee and desk' };
+        const managerHomeRelief = isDutyOpsManager && person.department_id === target_department_id && qualification?.relief_only === 0;
+        if (!qualification || (qualification.relief_only !== 1 && !managerHomeRelief)) {
+          return { ok: false, status: 409, error: 'No effective relief-only or designated manager home-desk qualification exists for this employee and desk' };
         }
         const isNight = shift_code === targetDepartment.night_code;
         if (isNight ? qualification.can_night !== 1 : qualification.can_day !== 1) {
@@ -343,58 +372,33 @@ export default {
             return { ok: false, status: 409, error: 'The employee is already rostered for another assignment on this date; resolve the existing roster before approving relief' };
           }
         }
-        // Relief is one real workday across the whole employee, not a separate
-        // allocation universe for each desk. Inspect the latest schedules in
-        // both teams around the proposed date before allowing a deployment.
-        const [personPolicy, neighbouringAssignments] = await Promise.all([
-          env.DB.prepare('SELECT max_consecutive_days, min_rest_hours FROM staff_shift_policies WHERE staff_id=?')
-            .bind(staff_id).first(),
+        // A relief deployment is one actual workday across all desks. Include
+        // any primary Duty Ops date, and enforce work-block and full recovery rules.
+        const [personPolicy, neighbouringAssignments, managerDutyRows] = await Promise.all([
+          env.DB.prepare('SELECT max_consecutive_days,min_recovery_days FROM staff_shift_policies WHERE staff_id=?').bind(staff_id).first(),
           env.DB.prepare(
-            'SELECT DISTINCT sa.date,sa.shift_code,sa.coverage_shift_code,sc.department_id ' +
+            'SELECT DISTINCT sa.date,COALESCE(sa.coverage_shift_code,sa.shift_code) AS effective_code ' +
             'FROM shift_assignments sa JOIN schedules sc ON sc.id=sa.schedule_id ' +
-            "WHERE sa.staff_id=? AND sa.date BETWEEN date(?,'-7 days') AND date(?,'+1 day') " +
-            "AND sc.id=(SELECT latest.id FROM schedules latest WHERE latest.month=sc.month " +
-            'AND latest.department_id=sc.department_id ORDER BY latest.generated_at DESC LIMIT 1) ' +
-            "AND sa.shift_code NOT IN ('O','L','PL','ML','SL') ORDER BY sa.date,sc.department_id"
-          ).bind(staff_id, duty_date, duty_date).all(),
+            "WHERE sa.staff_id=? AND sa.date BETWEEN date(?,'-8 days') AND date(?,'+8 days') AND sa.date<>? " +
+            "AND sa.shift_code NOT IN ('O','L','PL','ML','SL') AND sc.id=(SELECT latest.id FROM schedules latest " +
+            'WHERE latest.month=sc.month AND latest.department_id=sc.department_id AND latest.status IN (\'draft\',\'published\') ' +
+            'ORDER BY latest.generated_at DESC LIMIT 1) ORDER BY sa.date,sc.department_id'
+          ).bind(staff_id,duty_date,duty_date,duty_date).all(),
+          isDutyOpsManager
+            ? env.DB.prepare("SELECT duty_date AS date,'MD' AS code FROM duty_ops_assignments WHERE manager_staff_id=? AND duty_date BETWEEN date(?,'-8 days') AND date(?,'+8 days') AND status IN ('assigned','confirmed')")
+              .bind(staff_id,duty_date,duty_date).all()
+            : Promise.resolve({results:[]}),
         ]);
-        const policyMax = Number(personPolicy?.max_consecutive_days || 5);
-        const adjacentWorkDates = new Set((neighbouringAssignments.results || []).map(row => row.date));
-        adjacentWorkDates.add(duty_date);
-        const previousDay = new Date(Date.parse(duty_date + 'T00:00:00Z') - 86400000);
-        const nextDay = new Date(Date.parse(duty_date + 'T00:00:00Z') + 86400000);
-        let beforeStreak = 0;
-        for (let offset = 1; offset <= 7; offset++) {
-          const date = new Date(Date.parse(duty_date + 'T00:00:00Z') - offset * 86400000).toISOString().slice(0,10);
-          if (!adjacentWorkDates.has(date)) break;
-          beforeStreak++;
-        }
-        let afterStreak = 0;
-        for (let offset = 1; offset <= 7; offset++) {
-          const date = new Date(Date.parse(duty_date + 'T00:00:00Z') + offset * 86400000).toISOString().slice(0,10);
-          if (!adjacentWorkDates.has(date)) break;
-          afterStreak++;
-        }
-        if (beforeStreak + 1 + afterStreak > policyMax) {
-          return { ok: false, status: 409, error: 'This deployment would exceed the employee’s maximum consecutive work-day limit across both desks' };
-        }
-        const enforceNightRest = targetDepartment.night_rest_rule === 1 || person.home_night_rest_rule === 1;
-        if (enforceNightRest) {
-          const previousCalendarDate = previousDay.toISOString().slice(0,10);
-          const nextCalendarDate = nextDay.toISOString().slice(0,10);
-          const yesterdayCodes = (neighbouringAssignments.results || [])
-            .filter(row => row.date === previousCalendarDate)
-            .map(row => row.coverage_shift_code || row.shift_code);
-          const tomorrowCodes = (neighbouringAssignments.results || [])
-            .filter(row => row.date === nextCalendarDate)
-            .map(row => row.coverage_shift_code || row.shift_code);
-          const previousWasNight = yesterdayCodes.some(code => ['N','NC'].includes(code));
-          const nextIsDay = tomorrowCodes.some(code => ['D','DC'].includes(code));
-          if ((shift_code === targetDepartment.day_code && previousWasNight)
-            || (shift_code === targetDepartment.night_code && nextIsDay)) {
-            return { ok: false, status: 409, error: 'This deployment would violate the configured night-to-day recovery rule across desks' };
-          }
-        }
+        const recoveryError=recoveryTimelineError([
+          ...(neighbouringAssignments.results||[]).map(row=>({date:row.date,code:row.effective_code})),
+          ...(managerDutyRows.results||[]).map(row=>({date:row.date,code:'MD'})),
+          {date:duty_date,code:shift_code},
+        ],{
+          maxConsecutiveDays:Number(personPolicy?.max_consecutive_days||5),
+          minRecoveryDays:Number(personPolicy?.min_recovery_days??4),
+          enforceNightRest:targetDepartment.night_rest_rule===1||person.home_night_rest_rule===1,
+        });
+        if(recoveryError)return {ok:false,status:409,error:recoveryError};
 
         let shortage = null;
         if (verifyShortage) {
@@ -505,17 +509,19 @@ export default {
         const denied = requireAnyPermission('qualifications.manage');
         if (denied) return denied;
         const body = await request.json();
+        const minRecoveryDays = body.min_recovery_days === undefined ? 4 : body.min_recovery_days;
         if (typeof body.staff_id !== 'string' || !['allowed','restricted','exception_only','prohibited'].includes(body.night_mode)
           || !Number.isInteger(body.max_consecutive_days) || body.max_consecutive_days < 1 || body.max_consecutive_days > 7
-          || !Number.isInteger(body.min_rest_hours) || body.min_rest_hours < 8 || body.min_rest_hours > 24) {
-          return json({ error: 'Invalid shift policy values' }, { status: 400 });
+          || !Number.isInteger(body.min_rest_hours) || body.min_rest_hours < 8 || body.min_rest_hours > 24
+          || !Number.isInteger(minRecoveryDays) || minRecoveryDays < 0 || minRecoveryDays > 7) {
+          return json({ error: 'Invalid shift policy values. Recovery must be 0–7 full calendar days.' }, { status: 400 });
         }
         const target = await env.DB.prepare('SELECT id, active, role FROM staff WHERE id = ?').bind(body.staff_id).first();
         if (!target?.active) return json({ error: 'Active employee not found' }, { status: 404 });
         if (target.role === 'technical_assistant' && body.night_mode === 'allowed') return json({ error: 'Technical Assistant night work must remain emergency-exception-only' }, { status: 409 });
         await env.DB.batch([
-          env.DB.prepare("INSERT INTO staff_shift_policies (staff_id, night_mode, max_consecutive_days, min_rest_hours, effective_from, updated_by, updated_at) VALUES (?, ?, ?, ?, date('now'), ?, ?) ON CONFLICT(staff_id) DO UPDATE SET night_mode=excluded.night_mode, max_consecutive_days=excluded.max_consecutive_days, min_rest_hours=excluded.min_rest_hours, effective_from=excluded.effective_from, updated_by=excluded.updated_by, updated_at=excluded.updated_at").bind(body.staff_id, body.night_mode, body.max_consecutive_days, body.min_rest_hours, me.id, new Date().toISOString()),
-          env.DB.prepare('INSERT INTO workforce_audit_events (actor_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?)').bind(me.id, 'shift_policy.updated', 'staff_shift_policy', body.staff_id, JSON.stringify({ night_mode: body.night_mode, max_consecutive_days: body.max_consecutive_days, min_rest_hours: body.min_rest_hours }))
+          env.DB.prepare("INSERT INTO staff_shift_policies (staff_id, night_mode, max_consecutive_days, min_rest_hours, min_recovery_days, effective_from, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, date('now'), ?, ?) ON CONFLICT(staff_id) DO UPDATE SET night_mode=excluded.night_mode, max_consecutive_days=excluded.max_consecutive_days, min_rest_hours=excluded.min_rest_hours, min_recovery_days=excluded.min_recovery_days, effective_from=excluded.effective_from, updated_by=excluded.updated_by, updated_at=excluded.updated_at").bind(body.staff_id, body.night_mode, body.max_consecutive_days, body.min_rest_hours, minRecoveryDays, me.id, new Date().toISOString()),
+          env.DB.prepare('INSERT INTO workforce_audit_events (actor_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?)').bind(me.id, 'shift_policy.updated', 'staff_shift_policy', body.staff_id, JSON.stringify({ night_mode: body.night_mode, max_consecutive_days: body.max_consecutive_days, min_rest_hours: body.min_rest_hours, min_recovery_days: minRecoveryDays }))
         ]);
         return json({ ok: true });
       }
@@ -760,7 +766,7 @@ export default {
           ).bind(body.staff_id,body.department_id,effectiveFrom,effectiveFrom).first(),
           env.DB.prepare('SELECT night_mode,max_consecutive_days FROM staff_shift_policies WHERE staff_id=?').bind(body.staff_id).first(),
         ]);
-        if (!person?.active || person.department_id !== body.department_id || person.role === 'duty_ops_manager') {
+        if (!person?.active || person.department_id !== body.department_id || ['duty_ops_manager','technical_assistant'].includes(person.role)) {
           return json({ error: 'A rotation pattern can only be assigned to active primary staff on their home operational desk' }, { status: 409 });
         }
         if (!department || !qualification || qualification.relief_only === 1) {
@@ -937,116 +943,45 @@ export default {
         const denied = requireAnyPermission('coverage.allocate');
         if (denied) return denied;
         const body = await request.json();
-        if (!isValidMonth(body.month)) return json({ error: 'Valid month is required' }, { status: 400 });
-        const [year, monthNumber] = body.month.split('-').map(Number);
-        const days = new Date(year, monthNumber, 0).getDate();
-        const managers = await env.DB.prepare("SELECT id, name FROM staff WHERE active = 1 AND role = 'duty_ops_manager' ORDER BY id").all();
-        if (!managers.results.length) return json({ error: 'No active Duty Ops Managers are configured' }, { status: 409 });
-        const { results: managerPolicies } = await env.DB.prepare("SELECT staff_id, max_consecutive_days FROM staff_shift_policies WHERE staff_id IN (SELECT id FROM staff WHERE role='duty_ops_manager' AND active=1)").all();
-        const maxWorkStreak = new Map(managers.results.map(manager => [manager.id, managerPolicies.find(policy => policy.staff_id === manager.id)?.max_consecutive_days || 5]));
-        const { results: leaveRows } = await env.DB.prepare("SELECT staff_id, date FROM leave_requests WHERE status = 'approved' AND date >= ? AND date < date(?, '+1 month')").bind(body.month + '-01', body.month + '-01').all();
-        const { results: assignedRows } = await env.DB.prepare("SELECT a.staff_id, a.date, a.shift_code, d.id AS department_id, d.day_code FROM shift_assignments a JOIN schedules s ON s.id=a.schedule_id JOIN departments d ON d.id=s.department_id WHERE s.month = ? AND s.id = (SELECT s2.id FROM schedules s2 WHERE s2.month=s.month AND s2.department_id=s.department_id ORDER BY s2.generated_at DESC LIMIT 1) AND a.shift_code NOT IN ('O','L','PL','ML','SL')").bind(body.month).all();
-        const { results: dayDemand } = await env.DB.prepare("SELECT id, day_min, day_code FROM departments WHERE operational_team=1 ORDER BY id").all();
-        const { results: managerQualifications } = await env.DB.prepare("SELECT staff_id, department_id FROM staff_department_qualifications WHERE staff_id IN (SELECT id FROM staff WHERE role='duty_ops_manager' AND active=1) AND can_day=1 AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)").bind(body.month + '-31', body.month + '-01').all();
-        const managerQualificationSet = new Set(managerQualifications.map(row => row.staff_id + ':' + row.department_id));
-        const dayCoverage = new Map();
-        for (const row of assignedRows) {
-          if (row.shift_code !== row.day_code) continue;
-          const key = row.date + ':' + row.department_id;
-          if (!dayCoverage.has(key)) dayCoverage.set(key, new Set());
-          dayCoverage.get(key).add(row.staff_id);
-        }
-        const leave = new Set(leaveRows.map(row => row.staff_id + ':' + row.date));
-        const assignmentByStaffDate = new Map();
-        for (const row of assignedRows) {
-          const key = row.staff_id + ':' + row.date;
-          if (!assignmentByStaffDate.has(key)) assignmentByStaffDate.set(key, []);
-          assignmentByStaffDate.get(key).push(row);
-        }
-        const { results: priorRows } = await env.DB.prepare("SELECT manager_staff_id, COUNT(*) AS total FROM duty_ops_assignments WHERE duty_date < ? AND duty_date >= date(?, '-90 days') AND manager_staff_id IS NOT NULL GROUP BY manager_staff_id").bind(body.month + '-01', body.month + '-01').all();
-        const { results: priorDutyDates } = await env.DB.prepare("SELECT manager_staff_id, duty_date FROM duty_ops_assignments WHERE manager_staff_id IS NOT NULL AND status IN ('assigned','confirmed') AND duty_date >= date(?, '-7 days') AND duty_date < ?").bind(body.month + '-01', body.month + '-01').all();
-        const { results: priorShiftDates } = await env.DB.prepare("SELECT a.staff_id, a.date FROM shift_assignments a JOIN schedules s ON s.id=a.schedule_id WHERE s.status='published' AND s.id=(SELECT latest.id FROM schedules latest WHERE latest.month=s.month AND latest.department_id=s.department_id ORDER BY latest.generated_at DESC LIMIT 1) AND a.shift_code IN ('D','N','DC','NC','T','FSA') AND a.date >= date(?, '-7 days') AND a.date < ?").bind(body.month + '-01', body.month + '-01').all();
-        const managerWorkDates = new Map(managers.results.map(manager => [manager.id, new Set()]));
-        for (const row of [...priorDutyDates.map(row => ({ staff_id: row.manager_staff_id, date: row.duty_date })), ...priorShiftDates, ...assignedRows]) {
-          if (managerWorkDates.has(row.staff_id)) managerWorkDates.get(row.staff_id).add(row.date);
-        }
-        function consecutiveDaysBefore(managerId, date) {
-          const dates = managerWorkDates.get(managerId) || new Set();
-          const [y, m, d] = date.split('-').map(Number);
-          let streak = 0;
-          for (let offset = 1; offset <= (maxWorkStreak.get(managerId) || 5); offset++) {
-            const previous = new Date(Date.UTC(y, m - 1, d - offset)).toISOString().slice(0,10);
-            if (!dates.has(previous)) break;
-            streak++;
-          }
-          return streak;
-        }
-        const counts = new Map(managers.results.map(manager => [manager.id, priorRows.find(row => row.manager_staff_id === manager.id)?.total || 0]));
-        const { results: priorTeamRows } = await env.DB.prepare("SELECT coverage_department_id, COUNT(*) AS total FROM duty_ops_assignments WHERE duty_date < ? AND duty_date >= date(?, '-90 days') AND coverage_department_id IS NOT NULL GROUP BY coverage_department_id").bind(body.month + '-01', body.month + '-01').all();
-        const teamCoverCounts = new Map(dayDemand.map(department => [department.id, priorTeamRows.find(row => row.coverage_department_id === department.id)?.total || 0]));
-        const statements = [];
-        const exceptions = [];
-        for (let day = 1; day <= days; day++) {
-          const date = body.month + '-' + String(day).padStart(2, '0');
-          const eligible = managers.results.filter(manager => {
-            if (leave.has(manager.id + ':' + date)) return false;
-            const assignments = assignmentByStaffDate.get(manager.id + ':' + date) || [];
-            const alreadyOnDayShift = assignments.length > 0 && assignments.every(row => row.shift_code === row.day_code);
-            if (assignments.length > 0 && !alreadyOnDayShift) return false;
-            return alreadyOnDayShift || consecutiveDaysBefore(manager.id, date) < (maxWorkStreak.get(manager.id) || 5);
-          });
-          eligible.sort((a,b) => (counts.get(a.id) - counts.get(b.id)) || a.id.localeCompare(b.id));
-          const chosen = eligible[0] || null;
-          const chosenAssignments = chosen ? (assignmentByStaffDate.get(chosen.id + ':' + date) || []) : [];
-          let teamDepartment = chosenAssignments[0]?.department_id || null;
-          if (chosen && !teamDepartment) {
-            const shortages = dayDemand.filter(department =>
-              managerQualificationSet.has(chosen.id + ':' + department.id)
-              && (dayCoverage.get(date + ':' + department.id)?.size || 0) < department.day_min
-            ).sort((a,b) => {
-              const aDeficit = a.day_min - (dayCoverage.get(date + ':' + a.id)?.size || 0);
-              const bDeficit = b.day_min - (dayCoverage.get(date + ':' + b.id)?.size || 0);
-              const aRatio = aDeficit / Math.max(1, a.day_min);
-              const bRatio = bDeficit / Math.max(1, b.day_min);
-              return (bRatio - aRatio) || ((teamCoverCounts.get(a.id) || 0) - (teamCoverCounts.get(b.id) || 0)) || a.id.localeCompare(b.id);
-            });
-            teamDepartment = shortages[0]?.id || null;
-          }
-          const assignmentType = teamDepartment ? 'team_cover' : 'floating';
-          if (teamDepartment) teamCoverCounts.set(teamDepartment, (teamCoverCounts.get(teamDepartment) || 0) + 1);
-          if (chosen) {
-            counts.set(chosen.id, (counts.get(chosen.id) || 0) + 1);
-            managerWorkDates.get(chosen.id).add(date);
-          } else exceptions.push(date);
-          const id = crypto.randomUUID();
-          statements.push(env.DB.prepare("INSERT INTO duty_ops_assignments (id, duty_date, manager_staff_id, assignment_type, coverage_department_id, shift_code, reason, status, created_by) VALUES (?, ?, ?, ?, ?, 'MD', ?, ?, ?) ON CONFLICT(duty_date) DO UPDATE SET manager_staff_id=excluded.manager_staff_id, assignment_type=excluded.assignment_type, coverage_department_id=excluded.coverage_department_id, reason=excluded.reason, status=excluded.status, created_by=excluded.created_by").bind(id, date, chosen?.id || null, assignmentType, teamDepartment, chosen ? (teamDepartment ? 'Assigned to existing team day shift' : 'Fairness-balanced floating day duty') : 'No Duty Ops Manager available; manual resolution required', chosen ? 'assigned' : 'exception', me.id));
-          statements.push(env.DB.prepare("INSERT INTO workforce_audit_events (actor_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?)").bind(me.id, chosen ? 'duty_rota.generated' : 'duty_rota.uncovered', 'duty_ops_assignment', date, JSON.stringify({ manager_staff_id: chosen?.id || null, month: body.month })));
-        }
-        if (statements.length) await env.DB.batch(statements);
-        return json({ ok: true, month: body.month, assigned_days: days - exceptions.length, uncovered_dates: exceptions });
+        if (!isValidMonth(body.month)) return json({error:'Valid month is required'},{status:400});
+        const rota=await generateDutyOpsRota(env.DB,body.month,me.id);
+        if(!rota.ok)return json({error:rota.error},{status:rota.status||409});
+        return json(rota);
       }
 
       if (pathname === '/api/workforce/duty-rota' && request.method === 'POST') {
-        const denied = requireAnyPermission('coverage.allocate');
-        if (denied) return denied;
-        const body = await request.json();
-        if (!isValidCalendarDate(body.duty_date)
-          || typeof body.manager_staff_id !== 'string'
-          || !['floating','team_cover'].includes(body.assignment_type || 'floating')) {
-          return json({ error: 'Invalid duty assignment' }, { status: 400 });
+        const denied=requireAnyPermission('coverage.allocate');
+        if(denied)return denied;
+        const body=await request.json();
+        if(!isValidCalendarDate(body.duty_date)||typeof body.manager_staff_id!=='string'
+          ||body.assignment_type!=='team_cover'||body.coverage_department_id!=='SCE') {
+          return json({error:'Duty Ops assignments must be SCE day cover from the named manager rota'},{status:400});
         }
-        const manager = await env.DB.prepare("SELECT id FROM staff WHERE id = ? AND active = 1 AND role = 'duty_ops_manager'").bind(body.manager_staff_id).first();
-        if (!manager) return json({ error: 'An active Duty Ops Manager is required' }, { status: 400 });
-        const department = body.assignment_type === 'team_cover'
-          ? await env.DB.prepare("SELECT id FROM departments WHERE id = ? AND operational_team = 1").bind(body.coverage_department_id).first()
-          : null;
-        if (body.assignment_type === 'team_cover' && !department) return json({ error: 'A valid coverage department is required' }, { status: 400 });
-        const id = crypto.randomUUID();
+        const manager=await env.DB.prepare(
+          "SELECT s.id FROM staff s JOIN workforce_staff_designations d ON d.staff_id=s.id " +
+          "WHERE s.id=? AND s.active=1 AND s.role='duty_ops_manager' AND d.designation='Duty Ops Manager'"
+        ).bind(body.manager_staff_id).first();
+        if(!manager)return json({error:'An active designated Duty Ops Manager is required'},{status:400});
+        if(await getDutyOpsRotationCodeForDate(env.DB,body.manager_staff_id,body.duty_date)!=='MD') {
+          return json({error:'The selected manager is not rostered for primary day duty; do not override their recovery block'},{status:409});
+        }
+        const qualification=await env.DB.prepare(
+          "SELECT 1 AS qualified FROM staff_department_qualifications WHERE staff_id=? AND department_id='SCE' " +
+          "AND can_day=1 AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1"
+        ).bind(body.manager_staff_id,body.duty_date,body.duty_date).first();
+        if(!qualification)return json({error:'The manager has no current SCE day-cover qualification'},{status:409});
+        const existing=await env.DB.prepare(
+          "SELECT manager_staff_id FROM duty_ops_assignments WHERE duty_date=? AND status IN ('assigned','confirmed')"
+        ).bind(body.duty_date).first();
+        if(existing)return json({error:'A primary manager is already assigned; a second manager must use approved shortage relief'},{status:409});
+        const id=crypto.randomUUID();
         await env.DB.batch([
-          env.DB.prepare('INSERT INTO duty_ops_assignments (id, duty_date, manager_staff_id, assignment_type, coverage_department_id, shift_code, reason, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, body.duty_date, body.manager_staff_id, body.assignment_type || 'floating', department?.id || null, 'MD', String(body.reason || '').slice(0,500), me.id),
-          env.DB.prepare('INSERT INTO workforce_audit_events (actor_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?)').bind(me.id, 'duty_rota.assigned', 'duty_ops_assignment', id, JSON.stringify({ duty_date: body.duty_date, manager_staff_id: body.manager_staff_id, assignment_type: body.assignment_type || 'floating', coverage_department_id: department?.id || null }))
+          env.DB.prepare("INSERT INTO duty_ops_assignments (id,duty_date,manager_staff_id,assignment_type,coverage_department_id,shift_code,reason,status,created_by) VALUES (?,?,?,'team_cover','SCE','MD',?,'assigned',?)")
+            .bind(id,body.duty_date,body.manager_staff_id,String(body.reason||'Pattern-authorised SCE day cover').slice(0,500),me.id),
+          env.DB.prepare('INSERT INTO workforce_audit_events (actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?)')
+            .bind(me.id,'duty_rota.assigned','duty_ops_assignment',id,JSON.stringify({duty_date:body.duty_date,manager_staff_id:body.manager_staff_id,assignment_type:'team_cover',coverage_department_id:'SCE'})),
         ]);
-        return json({ id, ok: true }, { status: 201 });
+        return json({id,ok:true},{status:201});
       }
 
       if (pathname === '/api/hr/staff' && request.method === 'GET') {
@@ -1108,7 +1043,7 @@ export default {
         const dept = isAdmin ? requestedDept : me.department_id;
         if (dept) {
           const { results } = await env.DB.prepare(
-            "SELECT DISTINCT s.id, s.name, s.department_id, s.role, s.pin_set FROM staff s JOIN staff_department_qualifications q ON q.staff_id=s.id WHERE q.department_id = ? AND s.active=1 AND (? = 1 OR COALESCE(q.relief_only,0)=0) AND q.effective_from <= date('now') AND (q.effective_to IS NULL OR q.effective_to >= date('now')) ORDER BY s.name"
+            "SELECT DISTINCT s.id, s.name, s.department_id, s.role, s.pin_set FROM staff s JOIN staff_department_qualifications q ON q.staff_id=s.id WHERE q.department_id = ? AND s.active=1 AND s.role NOT IN ('duty_ops_manager','technical_assistant') AND (? = 1 OR COALESCE(q.relief_only,0)=0) AND q.effective_from <= date('now') AND (q.effective_to IS NULL OR q.effective_to >= date('now')) ORDER BY s.name"
           ).bind(dept, isAdmin ? 1 : 0).all();
           return json(results);
         }
@@ -1294,6 +1229,9 @@ export default {
       if (pathname === '/api/swap-requests' && request.method === 'POST') {
         const body = await request.json();
         const { to_staff_id, date, shift_code } = body;
+        if (['duty_ops_manager','technical_assistant'].includes(me.role)) {
+          return json({ error: 'Duty Ops Managers and Technical Assistants are not routine roster swap participants' }, { status: 403 });
+        }
         // from_staff_id is always the requester
         if (typeof to_staff_id !== 'string' || to_staff_id === me.id || !isValidCalendarDate(date)) {
           return json({ error: 'A different recipient and valid YYYY-MM-DD date are required' }, { status: 400 });
@@ -1304,9 +1242,9 @@ export default {
           return json({ error: 'The requested shift code is not valid for your department' }, { status: 400 });
         }
         const recipient = await env.DB.prepare(
-          'SELECT id FROM staff WHERE id = ? AND active = 1 AND department_id = ?'
+          "SELECT id,role FROM staff WHERE id = ? AND active = 1 AND department_id = ? AND role NOT IN ('duty_ops_manager','technical_assistant')"
         ).bind(to_staff_id, me.department_id).first();
-        if (!recipient) return json({ error: 'Recipient must be active in your department' }, { status: 404 });
+        if (!recipient) return json({ error: 'Recipient must be an active operational controller in your department' }, { status: 404 });
         const draft = await env.DB.prepare(
           "SELECT id FROM schedules WHERE month = ? AND department_id = ? AND status = 'draft' ORDER BY generated_at DESC LIMIT 1"
         ).bind(date.slice(0, 7), me.department_id).first();
@@ -1352,11 +1290,13 @@ export default {
           }
 
           const [fromStaff, toStaff] = await Promise.all([
-            env.DB.prepare('SELECT id, department_id, active FROM staff WHERE id = ?').bind(swap.from_staff_id).first(),
-            env.DB.prepare('SELECT id, department_id, active FROM staff WHERE id = ?').bind(swap.to_staff_id).first(),
+            env.DB.prepare('SELECT id, department_id, active, role FROM staff WHERE id = ?').bind(swap.from_staff_id).first(),
+            env.DB.prepare('SELECT id, department_id, active, role FROM staff WHERE id = ?').bind(swap.to_staff_id).first(),
           ]);
-          if (!fromStaff?.active || !toStaff?.active || fromStaff.department_id !== toStaff.department_id) {
-            return json({ error: 'Both staff members must be active in the same department' }, { status: 409 });
+          if (!fromStaff?.active || !toStaff?.active || fromStaff.department_id !== toStaff.department_id
+            || ['duty_ops_manager','technical_assistant'].includes(fromStaff.role)
+            || ['duty_ops_manager','technical_assistant'].includes(toStaff.role)) {
+            return json({ error: 'Both participants must be active operational controllers in the same department' }, { status: 409 });
           }
           const month = swap.date.slice(0, 7);
           const schedule = await env.DB.prepare(
@@ -1370,6 +1310,25 @@ export default {
           if (!fromAssignment || !toAssignment || fromAssignment.shift_code !== swap.shift_code) {
             return json({ error: 'The requested assignments have changed; refresh the roster and submit a new request' }, { status: 409 });
           }
+          const [fromPolicy,toPolicy,fromRows,toRows] = await Promise.all([
+            env.DB.prepare('SELECT max_consecutive_days,min_recovery_days FROM staff_shift_policies WHERE staff_id=?').bind(swap.from_staff_id).first(),
+            env.DB.prepare('SELECT max_consecutive_days,min_recovery_days FROM staff_shift_policies WHERE staff_id=?').bind(swap.to_staff_id).first(),
+            env.DB.prepare(
+              "SELECT DISTINCT sa.date,COALESCE(sa.coverage_shift_code,sa.shift_code) AS effective_code FROM shift_assignments sa JOIN schedules sc ON sc.id=sa.schedule_id " +
+              "WHERE sa.staff_id=? AND sa.date BETWEEN date(?,'-8 days') AND date(?,'+8 days') AND sa.date<>? AND sa.shift_code NOT IN ('O','L','PL','ML','SL') " +
+              "AND sc.id=(SELECT latest.id FROM schedules latest WHERE latest.month=sc.month AND latest.department_id=sc.department_id AND latest.status IN ('draft','published') ORDER BY latest.generated_at DESC LIMIT 1)"
+            ).bind(swap.from_staff_id,swap.date,swap.date,swap.date).all(),
+            env.DB.prepare(
+              "SELECT DISTINCT sa.date,COALESCE(sa.coverage_shift_code,sa.shift_code) AS effective_code FROM shift_assignments sa JOIN schedules sc ON sc.id=sa.schedule_id " +
+              "WHERE sa.staff_id=? AND sa.date BETWEEN date(?,'-8 days') AND date(?,'+8 days') AND sa.date<>? AND sa.shift_code NOT IN ('O','L','PL','ML','SL') " +
+              "AND sc.id=(SELECT latest.id FROM schedules latest WHERE latest.month=sc.month AND latest.department_id=sc.department_id AND latest.status IN ('draft','published') ORDER BY latest.generated_at DESC LIMIT 1)"
+            ).bind(swap.to_staff_id,swap.date,swap.date,swap.date).all(),
+          ]);
+          const fromError=recoveryTimelineError([...(fromRows.results||[]).map(row=>({date:row.date,code:row.effective_code})),{date:swap.date,code:toAssignment.shift_code}],
+            {maxConsecutiveDays:Number(fromPolicy?.max_consecutive_days||5),minRecoveryDays:Number(fromPolicy?.min_recovery_days??4)});
+          const toError=recoveryTimelineError([...(toRows.results||[]).map(row=>({date:row.date,code:row.effective_code})),{date:swap.date,code:fromAssignment.shift_code}],
+            {maxConsecutiveDays:Number(toPolicy?.max_consecutive_days||5),minRecoveryDays:Number(toPolicy?.min_recovery_days??4)});
+          if(fromError||toError)return json({error:fromError||toError},{status:409});
           // Re-check draft state, request state and the exact pre-swap values in
           // the write transaction. A schedule can be published after the reads
           // above; no approval may mutate a published schedule.
@@ -1430,9 +1389,13 @@ export default {
         const dept = await env.DB.prepare('SELECT * FROM departments WHERE id = ?')
           .bind(department_id).first();
         if (!dept) return json({ error: 'Unknown department' }, { status: 404 });
+        if (department_id === 'SCE') {
+          const dutyRota = await generateDutyOpsRota(env.DB, month, me.id);
+          if (!dutyRota.ok) return json({ error: dutyRota.error }, { status: dutyRota.status || 409 });
+        }
 
         const { results: staffRows } = await env.DB.prepare(
-          "SELECT s.id, s.name, q.can_day, CASE WHEN COALESCE(p.night_mode,'allowed')='allowed' THEN q.can_night ELSE 0 END AS can_night, COALESCE(q.relief_only,0) AS relief_only, COALESCE(p.max_consecutive_days,5) AS max_consecutive_days FROM staff s JOIN staff_department_qualifications q ON q.staff_id=s.id LEFT JOIN staff_shift_policies p ON p.staff_id=s.id WHERE q.department_id = ? AND COALESCE(q.relief_only,0)=0 AND s.role <> 'duty_ops_manager' AND s.active = 1 AND q.effective_from <= ? AND (q.effective_to IS NULL OR q.effective_to >= ?) AND q.effective_from = (SELECT MAX(q2.effective_from) FROM staff_department_qualifications q2 WHERE q2.staff_id=s.id AND q2.department_id=q.department_id AND q2.effective_from <= ? AND (q2.effective_to IS NULL OR q2.effective_to >= ?)) ORDER BY s.name"
+          "SELECT s.id,s.name,s.role,q.can_day,CASE WHEN COALESCE(p.night_mode,'allowed')='allowed' THEN q.can_night ELSE 0 END AS can_night,COALESCE(q.relief_only,0) AS relief_only,COALESCE(p.max_consecutive_days,5) AS max_consecutive_days,COALESCE(p.min_recovery_days,4) AS min_recovery_days FROM staff s JOIN staff_department_qualifications q ON q.staff_id=s.id LEFT JOIN staff_shift_policies p ON p.staff_id=s.id WHERE q.department_id=? AND COALESCE(q.relief_only,0)=0 AND s.role NOT IN ('duty_ops_manager','technical_assistant') AND s.active=1 AND q.effective_from<=? AND (q.effective_to IS NULL OR q.effective_to>=?) AND q.effective_from=(SELECT MAX(q2.effective_from) FROM staff_department_qualifications q2 WHERE q2.staff_id=s.id AND q2.department_id=q.department_id AND q2.effective_from<=? AND (q2.effective_to IS NULL OR q2.effective_to>=?)) ORDER BY s.name"
         ).bind(department_id, month + '-31', month + '-01', month + '-31', month + '-01').all();
 
         const fixedAssignments = Object.create(null);
@@ -1487,12 +1450,12 @@ export default {
         const { results: reliefRows } = await env.DB.prepare(
           'SELECT r.*, s.name, s.department_id AS home_department_id, q.can_day, ' +
           "CASE WHEN COALESCE(p.night_mode,'allowed')='allowed' THEN q.can_night ELSE 0 END AS can_night, " +
-          'COALESCE(p.max_consecutive_days,5) AS max_consecutive_days ' +
+          'COALESCE(p.max_consecutive_days,5) AS max_consecutive_days, COALESCE(p.min_recovery_days,4) AS min_recovery_days, s.role ' +
           'FROM workforce_relief_assignments r JOIN staff s ON s.id=r.staff_id ' +
           'JOIN staff_department_qualifications q ON q.staff_id=s.id AND q.department_id=r.target_department_id ' +
           'LEFT JOIN staff_shift_policies p ON p.staff_id=s.id ' +
           "WHERE r.status='approved' AND r.duty_date LIKE ? AND (r.target_department_id=? OR s.department_id=?) " +
-          'AND q.relief_only=1 AND q.effective_from <= r.duty_date AND (q.effective_to IS NULL OR q.effective_to >= r.duty_date) ' +
+          "AND (q.relief_only=1 OR (s.role='duty_ops_manager' AND q.relief_only=0)) AND q.effective_from <= r.duty_date AND (q.effective_to IS NULL OR q.effective_to >= r.duty_date) " +
           'AND q.effective_from=(SELECT MAX(q2.effective_from) FROM staff_department_qualifications q2 ' +
           'WHERE q2.staff_id=s.id AND q2.department_id=r.target_department_id ' +
           'AND q2.effective_from <= r.duty_date AND (q2.effective_to IS NULL OR q2.effective_to >= r.duty_date)) ' +
@@ -1511,9 +1474,9 @@ export default {
           let person = staffRows.find(item => item.id === relief.staff_id);
           if (!person) {
             person = {
-              id: relief.staff_id, name: relief.name, can_day: relief.can_day,
+              id: relief.staff_id, name: relief.name, role: relief.role, can_day: relief.can_day,
               can_night: relief.can_night, max_consecutive_days: relief.max_consecutive_days,
-              relief_only: 1, night_exception_dates: [],
+              min_recovery_days: relief.min_recovery_days, relief_only: 1, night_exception_dates: [],
             };
             staffRows.push(person);
           }
@@ -1533,8 +1496,9 @@ export default {
         for (const duty of dutyAssignments) {
           if (staffRows.some(person => person.id === duty.manager_staff_id) || managersAdded.has(duty.manager_staff_id)) continue;
           const manager = await env.DB.prepare(
-            "SELECT s.id, s.name, q.can_day, COALESCE(p.max_consecutive_days,5) AS max_consecutive_days " +
-            "FROM staff s JOIN staff_department_qualifications q ON q.staff_id=s.id " +
+            "SELECT s.id, s.name, s.role, q.can_day, COALESCE(p.max_consecutive_days,5) AS max_consecutive_days, COALESCE(p.min_recovery_days,4) AS min_recovery_days " +
+            "FROM staff s JOIN workforce_staff_designations wsd ON wsd.staff_id=s.id AND wsd.designation='Duty Ops Manager' " +
+            "JOIN staff_department_qualifications q ON q.staff_id=s.id " +
             "LEFT JOIN staff_shift_policies p ON p.staff_id=s.id " +
             "WHERE s.id=? AND s.role='duty_ops_manager' AND s.active=1 AND q.department_id=? " +
             "AND q.can_day=1 AND q.effective_from<=? AND (q.effective_to IS NULL OR q.effective_to>=?) " +
@@ -1547,9 +1511,9 @@ export default {
             }, { status: 409 });
           }
           staffRows.push({
-            id: manager.id, name: manager.name, can_day: manager.can_day, can_night: 0,
-            max_consecutive_days: manager.max_consecutive_days, relief_only: 1,
-            night_exception_dates: [],
+            id: manager.id, name: manager.name, role: manager.role, can_day: manager.can_day, can_night: 0,
+            max_consecutive_days: manager.max_consecutive_days, min_recovery_days: manager.min_recovery_days,
+            relief_only: 1, night_exception_dates: [],
           });
           managersAdded.add(manager.id);
         }
@@ -1869,7 +1833,7 @@ export default {
 
         const existing = await env.DB.prepare(
           `SELECT sa.id,sa.assignment_source,sa.coverage_department_id,sa.coverage_shift_code,
-                  st.active,st.department_id
+                  st.active,st.department_id,st.role
            FROM shift_assignments sa
            JOIN staff st ON st.id=sa.staff_id
            WHERE sa.schedule_id=? AND sa.staff_id=? AND sa.date=?`
@@ -1879,6 +1843,10 @@ export default {
           return json({ error: 'Cross-desk deployments must be changed through their approved relief record, not a home-roster edit' }, { status: 409 });
         }
 
+        if (['duty_ops_manager','technical_assistant'].includes(existing.role)
+          && [department.day_code,department.night_code].includes(shift_code)) {
+          return json({ error: 'Duty Ops Managers and Technical Assistants cannot be manually assigned as routine controllers; use the Duty Ops or approved relief workflow' }, { status: 409 });
+        }
         const lockedSources = new Set(['rotation','training','relief','field_supervisor','duty_ops']);
         if (lockedSources.has(existing.assignment_source)
           || existing.coverage_department_id || existing.coverage_shift_code) {
@@ -1908,7 +1876,7 @@ export default {
               'AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1'
             ).bind(staff_id,targetSchedule.department_id,date,date).first(),
             env.DB.prepare(
-              'SELECT night_mode,max_consecutive_days FROM staff_shift_policies WHERE staff_id=?'
+              'SELECT night_mode,max_consecutive_days,min_recovery_days FROM staff_shift_policies WHERE staff_id=?'
             ).bind(staff_id).first(),
           ]);
           if (!qualification) return json({ error: 'A current primary home-desk qualification is required for manual work assignments' }, { status: 409 });
@@ -1939,7 +1907,7 @@ export default {
             env.DB.prepare(
               "SELECT DISTINCT sa.date,COALESCE(sa.coverage_shift_code,sa.shift_code) AS effective_code " +
               "FROM shift_assignments sa JOIN schedules sc ON sc.id=sa.schedule_id " +
-              "WHERE sa.staff_id=? AND sa.date BETWEEN date(?,'-7 days') AND date(?,'+1 day') AND sa.date<>? " +
+              "WHERE sa.staff_id=? AND sa.date BETWEEN date(?,'-8 days') AND date(?,'+8 days') AND sa.date<>? " +
               "AND sa.shift_code NOT IN ('O','L','PL','ML','SL') " +
               "AND sc.id=(SELECT latest.id FROM schedules latest WHERE latest.month=sc.month " +
               "AND latest.department_id=sc.department_id ORDER BY latest.generated_at DESC LIMIT 1)"
@@ -1982,6 +1950,15 @@ export default {
           )) {
             return json({ error: 'This manual assignment violates the configured night-to-day recovery rule across desks' }, { status: 409 });
           }
+          const recoveryError = recoveryTimelineError([
+            ...(neighbouringAssignments.results || []).map(row => ({date:row.date,code:row.effective_code})),
+            {date,code:shift_code},
+          ], {
+            maxConsecutiveDays:Number(policy?.max_consecutive_days || 5),
+            minRecoveryDays:Number(policy?.min_recovery_days ?? 4),
+            enforceNightRest,
+          });
+          if (recoveryError) return json({ error: recoveryError }, { status: 409 });
         }
 
         let update;
@@ -2150,37 +2127,168 @@ async function clearLoginFailures(db, key) {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-async function getPriorFinalState(db, month, departmentId, staffRows, dept) {
-  const [y, m] = month.split('-').map(Number);
-  const prevDate  = new Date(y, m - 2, 1);
-  const prevMonth = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
-
-  const prevSchedule = await db.prepare(
-    "SELECT id FROM schedules WHERE month = ? AND department_id = ? AND status = 'published' ORDER BY generated_at DESC LIMIT 1"
-  ).bind(prevMonth, departmentId).first();
-  if (!prevSchedule) return null;
-
-  const prevDaysCount = daysInMonth(prevMonth);
-  const lastDate = dateStr(prevMonth, prevDaysCount);
-
-  const priorFinalState = {};
-  for (const s of staffRows) {
-    const { results } = await db.prepare(
-      'SELECT date, shift_code, coverage_shift_code FROM shift_assignments WHERE schedule_id = ? AND staff_id = ? AND date <= ? ORDER BY date DESC LIMIT 7'
-    ).bind(prevSchedule.id, s.id, lastDate).all();
-    if (results.length === 0) continue;
-
-    const lastCode = results[0].coverage_shift_code || results[0].shift_code;
-    let consecutiveWork = 0;
-    for (const row of results) {
-      if (['D','N','DC','NC','T','FSA'].includes(row.shift_code)) consecutiveWork++;
-      else break;
-    }
-    priorFinalState[s.id] = {
-      lastShift: ['N','NC'].includes(lastCode) ? 'night' : ['D','DC'].includes(lastCode) ? 'day' : null,
-      consecutiveWork,
-    };
+function recoveryTimelineError(entries, options = {}) {
+  const minimumRecovery = Number(options.minRecoveryDays ?? 0);
+  const maximumConsecutive = Number(options.maxConsecutiveDays ?? 5);
+  const enforceNightRest = options.enforceNightRest !== false;
+  const workCodes = new Set(['D','N','DC','NC','T','FSA','MD','MN']);
+  const byDate = new Map();
+  for (const entry of entries || []) {
+    if (!entry?.date) continue;
+    const code = entry.code || entry.effective_code || entry.coverage_shift_code || entry.shift_code;
+    if (!workCodes.has(code)) continue;
+    const type = ['N','NC','MN'].includes(code) ? 'night' : 'day';
+    const previous = byDate.get(entry.date);
+    if (previous && previous.type !== type) return 'The employee has conflicting day and night work on the same date';
+    byDate.set(entry.date,{date:entry.date,type});
   }
-  return priorFinalState;
+  const timeline=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
+  let previous=null,consecutive=0;
+  for(const current of timeline){
+    if(!previous)consecutive=1;
+    else{
+      const gap=Math.round((Date.parse(current.date+'T00:00:00Z')-Date.parse(previous.date+'T00:00:00Z'))/86400000);
+      if(gap===1){
+        if(minimumRecovery>0&&previous.type!==current.type){
+          return 'Day and night assignments must be separated into distinct work blocks with the required recovery days';
+        }
+        if(enforceNightRest&&previous.type==='night'&&current.type==='day')return 'This assignment violates the night-to-day recovery rule';
+        consecutive++;
+      }else{
+        const fullDaysOff=gap-1;
+        if(fullDaysOff<minimumRecovery)return 'At least '+minimumRecovery+' consecutive full days off are required between work blocks; this change leaves '+fullDaysOff;
+        consecutive=1;
+      }
+    }
+    if(consecutive>maximumConsecutive)return 'This assignment exceeds the maximum of '+maximumConsecutive+' consecutive work days';
+    previous=current;
+  }
+  return null;
 }
 
+async function getDutyOpsRotationCodeForDate(db,staffId,date){
+  const pattern=await db.prepare(
+    "SELECT cycle_codes_json,anchor_date FROM duty_ops_rotation_patterns WHERE manager_staff_id=? AND effective_from<=? " +
+    "AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1"
+  ).bind(staffId,date,date).first();
+  if(!pattern)return null;
+  let cycle;
+  try{cycle=JSON.parse(pattern.cycle_codes_json);}catch{return null;}
+  if(!Array.isArray(cycle)||!cycle.length||cycle.some(code=>!['MD','O'].includes(code)))return null;
+  const offset=Math.floor((Date.parse(date+'T00:00:00Z')-Date.parse(pattern.anchor_date+'T00:00:00Z'))/86400000);
+  return cycle[((offset%cycle.length)+cycle.length)%cycle.length]||null;
+}
+
+async function generateDutyOpsRota(db,month,actorId){
+  const [year,monthNumber]=month.split('-').map(Number);
+  const days=new Date(year,monthNumber,0).getDate();
+  const firstDate=month+'-01',lastDate=dateStr(month,days);
+  const {results:managers}=await db.prepare(
+    "SELECT s.id,s.name FROM staff s JOIN workforce_staff_designations d ON d.staff_id=s.id " +
+    "WHERE s.active=1 AND s.role='duty_ops_manager' AND d.designation='Duty Ops Manager' ORDER BY s.id"
+  ).all();
+  if(managers.length!==2)return {ok:false,status:409,error:'Exactly Hilda and Patrick must be the two active, designated Duty Ops Managers for this rota.'};
+  const ids=managers.map(row=>row.id);
+  if(!ids.includes('hilda')||!ids.includes('patrick'))return {ok:false,status:409,error:'The Duty Ops rota must be scoped to Hilda and Patrick; other manager accounts remain unchanged.'};
+  const {results:patternRows}=await db.prepare(
+    "SELECT p.*,s.name AS manager_name FROM duty_ops_rotation_patterns p JOIN staff s ON s.id=p.manager_staff_id " +
+    "WHERE p.manager_staff_id IN (?,?) AND p.effective_from<=? AND (p.effective_to IS NULL OR p.effective_to>=?) ORDER BY p.effective_from DESC"
+  ).bind(ids[0],ids[1],lastDate,firstDate).all();
+  const patterns=new Map();
+  for(const row of patternRows){
+    if(patterns.has(row.manager_staff_id))continue;
+    let cycle;
+    try{cycle=JSON.parse(row.cycle_codes_json);}catch{cycle=null;}
+    if(!Array.isArray(cycle)||!cycle.length||cycle.some(code=>!['MD','O'].includes(code)))return {ok:false,status:409,error:'Invalid Duty Ops cycle for '+row.manager_name};
+    patterns.set(row.manager_staff_id,{...row,cycle});
+  }
+  if(patterns.size!==2)return {ok:false,status:409,error:'Both named managers need an effective complementary day/off cycle.'};
+  const {results:leaveRows}=await db.prepare(
+    "SELECT staff_id,date FROM leave_requests WHERE staff_id IN (?,?) AND date>=? AND date<=? AND status IN ('pending','approved')"
+  ).bind(ids[0],ids[1],firstDate,lastDate).all();
+  const leave=new Set(leaveRows.map(row=>row.staff_id+':'+row.date));
+  const {results:qualifiedRows}=await db.prepare(
+    "SELECT q.staff_id FROM staff_department_qualifications q WHERE q.staff_id IN (?,?) AND q.department_id='SCE' " +
+    "AND q.can_day=1 AND q.effective_from<=? AND (q.effective_to IS NULL OR q.effective_to>=?) " +
+    "AND q.effective_from=(SELECT MAX(q2.effective_from) FROM staff_department_qualifications q2 WHERE q2.staff_id=q.staff_id " +
+    "AND q2.department_id='SCE' AND q2.effective_from<=? AND (q2.effective_to IS NULL OR q2.effective_to>=?))"
+  ).bind(ids[0],ids[1],lastDate,firstDate,lastDate,firstDate).all();
+  const qualified=new Set(qualifiedRows.map(row=>row.staff_id));
+  const statements=[],uncovered=[];
+  for(let day=1;day<=days;day++){
+    const date=month+'-'+String(day).padStart(2,'0'),scheduled=[];
+    for(const manager of managers){
+      const pattern=patterns.get(manager.id);
+      const offset=Math.floor((Date.parse(date+'T00:00:00Z')-Date.parse(pattern.anchor_date+'T00:00:00Z'))/86400000);
+      const code=pattern.cycle[((offset%pattern.cycle.length)+pattern.cycle.length)%pattern.cycle.length];
+      if(code==='MD')scheduled.push(manager);
+    }
+    let chosen=null,reason='Complementary Duty Ops cycles do not identify exactly one day manager';
+    if(scheduled.length===1){
+      const candidate=scheduled[0];
+      if(leave.has(candidate.id+':'+date))reason='Pattern-assigned manager has pending or approved leave; recovery is not overridden';
+      else if(!qualified.has(candidate.id))reason='Pattern-assigned manager lacks an effective SCE day qualification';
+      else{chosen=candidate;reason='Pattern-authorised SCE day cover; primary Duty Ops Manager';}
+    }
+    if(!chosen)uncovered.push(date);
+    statements.push(
+      db.prepare("INSERT INTO duty_ops_assignments (id,duty_date,manager_staff_id,assignment_type,coverage_department_id,shift_code,reason,status,created_by) " +
+        "VALUES (?,?,?,?,?,'MD',?,?,?) ON CONFLICT(duty_date) DO UPDATE SET manager_staff_id=excluded.manager_staff_id," +
+        "assignment_type=excluded.assignment_type,coverage_department_id=excluded.coverage_department_id,shift_code=excluded.shift_code," +
+        "reason=excluded.reason,status=excluded.status,created_by=excluded.created_by")
+        .bind(crypto.randomUUID(),date,chosen?.id||null,chosen?'team_cover':'floating',chosen?'SCE':null,reason,chosen?'assigned':'exception',actorId),
+      db.prepare("INSERT INTO workforce_audit_events (actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?)")
+        .bind(actorId,chosen?'duty_rota.generated':'duty_rota.uncovered','duty_ops_assignment',date,
+          JSON.stringify({month,manager_staff_id:chosen?.id||null,coverage_department_id:chosen?'SCE':null,reason}))
+    );
+  }
+  if(statements.length)await db.batch(statements);
+  return {ok:true,month,assigned_days:days-uncovered.length,uncovered_dates:uncovered,coverage_department_id:'SCE'};
+}
+
+async function getPriorFinalState(db,month,departmentId,staffRows,dept){
+  const [year,monthNumber]=month.split('-').map(Number);
+  const previousDate=new Date(year,monthNumber-2,1);
+  const previousMonth=`${previousDate.getFullYear()}-${String(previousDate.getMonth()+1).padStart(2,'0')}`;
+  const lastDate=dateStr(previousMonth,daysInMonth(previousMonth));
+  const previousSchedule=await db.prepare(
+    "SELECT id FROM schedules WHERE month=? AND department_id=? AND status='published' ORDER BY generated_at DESC LIMIT 1"
+  ).bind(previousMonth,departmentId).first();
+  const workCodes=new Set(['D','N','DC','NC','T','FSA','MD','MN']);
+  const prior={};
+  for(const person of staffRows){
+    const [scheduleRows,dutyRows]=await Promise.all([
+      previousSchedule?db.prepare(
+        "SELECT date,shift_code,coverage_shift_code FROM shift_assignments WHERE schedule_id=? AND staff_id=? ORDER BY date DESC LIMIT 7"
+      ).bind(previousSchedule.id,person.id).all():Promise.resolve({results:[]}),
+      db.prepare(
+        "SELECT duty_date AS date,'MD' AS shift_code,'MD' AS coverage_shift_code FROM duty_ops_assignments " +
+        "WHERE manager_staff_id=? AND duty_date BETWEEN ? AND ? AND status IN ('assigned','confirmed') ORDER BY duty_date DESC"
+      ).bind(person.id,previousMonth+'-01',lastDate).all(),
+    ]);
+    const byDate=new Map();
+    for(const row of [...(scheduleRows.results||[]),...(dutyRows.results||[])]){
+      const code=row.coverage_shift_code||row.shift_code;
+      const old=byDate.get(row.date);
+      if(!old||(!workCodes.has(old.code)&&workCodes.has(code)))byDate.set(row.date,{date:row.date,code});
+    }
+    const rows=[...byDate.values()].sort((a,b)=>b.date.localeCompare(a.date));
+    if(!rows.length)continue;
+    let lastShift=null,consecutiveWork=0,consecutiveRestDays=0,previous=null;
+    for(const row of rows){
+      const isWork=workCodes.has(row.code);
+      if(!lastShift&&isWork)lastShift=['N','NC','MN'].includes(row.code)?'night':'day';
+      if(previous){
+        const gap=Math.round((Date.parse(previous+'T00:00:00Z')-Date.parse(row.date+'T00:00:00Z'))/86400000);
+        if(gap!==1)break;
+      }
+      if(consecutiveWork===0&&consecutiveRestDays===0&&isWork)consecutiveWork++;
+      else if(consecutiveWork>0&&isWork)consecutiveWork++;
+      else if(consecutiveWork===0&&!isWork)consecutiveRestDays++;
+      else break;
+      previous=row.date;
+    }
+    prior[person.id]={lastShift,consecutiveWork,consecutiveRestDays};
+  }
+  return Object.keys(prior).length?prior:null;
+}
