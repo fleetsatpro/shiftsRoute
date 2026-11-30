@@ -102,6 +102,7 @@ END;
 CREATE TRIGGER trg_schedule_no_published_insert
 BEFORE INSERT ON schedules
 WHEN NEW.status='published'
+  AND EXISTS (SELECT 1 FROM departments dep WHERE dep.id=NEW.department_id AND dep.operational_team=1)
 BEGIN
   SELECT RAISE(ABORT, 'Create schedules as drafts and pass the minimum coverage gate before publishing');
 END;
