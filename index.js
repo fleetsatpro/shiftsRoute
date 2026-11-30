@@ -1398,6 +1398,14 @@ export default {
           "SELECT s.id,s.name,s.role,q.can_day,CASE WHEN COALESCE(p.night_mode,'allowed')='allowed' THEN q.can_night ELSE 0 END AS can_night,COALESCE(q.relief_only,0) AS relief_only,COALESCE(p.max_consecutive_days,5) AS max_consecutive_days,COALESCE(p.min_recovery_days,4) AS min_recovery_days FROM staff s JOIN staff_department_qualifications q ON q.staff_id=s.id LEFT JOIN staff_shift_policies p ON p.staff_id=s.id WHERE q.department_id=? AND COALESCE(q.relief_only,0)=0 AND s.role NOT IN ('duty_ops_manager','technical_assistant') AND s.active=1 AND q.effective_from<=? AND (q.effective_to IS NULL OR q.effective_to>=?) AND q.effective_from=(SELECT MAX(q2.effective_from) FROM staff_department_qualifications q2 WHERE q2.staff_id=s.id AND q2.department_id=q.department_id AND q2.effective_from<=? AND (q2.effective_to IS NULL OR q2.effective_to>=?)) ORDER BY s.name"
         ).bind(department_id, month + '-31', month + '-01', month + '-31', month + '-01').all();
 
+        // Fetch leave before constructing fixed rotation rows. A pending or
+        // approved absence suppresses that employee's rotation entry entirely.
+        const { results: leaveRows } = await env.DB.prepare(
+          'SELECT staff_id,date,leave_type FROM leave_requests WHERE date LIKE ? AND staff_id IN (' +
+          staffRows.map(() => '?').join(',') + ") AND status IN ('pending','approved')"
+        ).bind(month + '-%', ...staffRows.map(person => person.id)).all();
+        const leaveDateKeys = new Set(leaveRows.map(row => row.staff_id + ':' + row.date));
+
         const fixedAssignments = Object.create(null);
         const { results: rotationRows } = await env.DB.prepare(
           'SELECT rp.*,s.name AS staff_name FROM workforce_rotation_patterns rp ' +
@@ -1421,6 +1429,8 @@ export default {
             if (![dept.day_code,dept.night_code,'O'].includes(code)) {
               return json({ error: 'Rotation pattern for ' + pattern.staff_name + ' contains an unsupported shift code for ' + department_id }, { status: 409 });
             }
+            // A rotation is subordinate to any leave absence already in D1.
+            if (leaveDateKeys.has(pattern.staff_id + ':' + date)) continue;
             if (!fixedAssignments[pattern.staff_id]) fixedAssignments[pattern.staff_id]=Object.create(null);
             fixedAssignments[pattern.staff_id][date]={shift_code:code,assignment_source:'rotation'};
           }
@@ -1530,22 +1540,10 @@ export default {
         }
         for (const person of staffRows) person.night_exception_dates = exceptionDates.get(person.id) || [];
 
-        const { results: leaveRows } = await env.DB.prepare(
-          'SELECT staff_id, date, leave_type FROM leave_requests WHERE date LIKE ? AND staff_id IN (' +
-          staffRows.map(() => '?').join(',') + ") AND status IN ('pending','approved')"
-        ).bind(month + '-%', ...staffRows.map(s => s.id)).all();
-
         const leaveByStaff = Object.create(null);
         for (const s of staffRows) leaveByStaff[s.id] = Object.create(null);
         for (const row of leaveRows) {
           leaveByStaff[row.staff_id][row.date] = row.leave_type || 'L';
-          const scheduledRotation = fixedAssignments[row.staff_id]?.[row.date];
-          // Leave is an absence, not a roster suggestion. A pending or approved
-          // leave record suppresses the generated rotation work/off marker;
-          // the solver starts the date as the leave code instead.
-          if (scheduledRotation?.assignment_source === 'rotation') {
-            delete fixedAssignments[row.staff_id][row.date];
-          }
         }
 
         const { results: trainingRows } = await env.DB.prepare(

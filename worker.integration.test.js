@@ -690,6 +690,17 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       body: JSON.stringify({ staff_id: 'mercy-dorice', date: trainingDate, marker_code: 'T', reason: 'New ISOC controller induction with assigned supervisor' }),
     });
     assert.equal(trainee.status, 201, await trainee.clone().text());
+
+    const persistedDoriceLeave = await fetch(baseUrl + '/api/leave?staff_id=mercy-dorice&month=2026-12', {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(persistedDoriceLeave.status, 200);
+    const persistedDoriceRows = await persistedDoriceLeave.json();
+    for (const [date,type] of [[paternityDate,'PL'],[maternityDate,'ML'],[sickDate,'SL']]) {
+      assert.ok(persistedDoriceRows.some(row =>
+        row.date === date && row.status === 'approved' && row.leave_type === type),
+      'the typed absence must be persisted before roster regeneration');
+    }
     const regeneratedIsoc = await generateDepartment('ISOC');
     assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === paternityDate)?.shift_code, 'PL');
     assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === maternityDate)?.shift_code, 'ML');
