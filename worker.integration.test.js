@@ -773,6 +773,11 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
       "UPDATE staff SET active=0 WHERE id='" + protectedDayAssignment.staff_id + "';"
     ], persistDir), /Deactivation would reduce a published shift below its mandatory staffing minimum/i);
+    const deniedDeactivation = await fetch(baseUrl + '/api/staff/' + protectedDayAssignment.staff_id, {
+      method: 'DELETE', headers: { cookie: griffinCookie },
+    });
+    assert.equal(deniedDeactivation.status, 409, await deniedDeactivation.clone().text());
+    assert.match((await deniedDeactivation.json()).error, /published roster/i);
 
   } finally {
     if (worker) {
