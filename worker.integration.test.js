@@ -164,7 +164,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     // month's Duty Ops consecutive-day calculation.
     wrangler(['d1','execute',database,'--local','--command',
       "INSERT INTO schedules (id,month,generated_at,status,notes,department_id) " +
-      "VALUES ('prior-off-only','2026-11','2026-11-30T23:59:00.000Z','published','Off-only DOM history','SCE'); " +
+      "VALUES ('prior-off-only','2026-11','2026-11-30T23:59:00.000Z','published','Off-only DOM history','ROC'); " +
       "WITH RECURSIVE days(n) AS (SELECT 24 UNION ALL SELECT n+1 FROM days WHERE n<30) " +
       "INSERT INTO shift_assignments (id,schedule_id,staff_id,date,shift_code,is_manual_override) " +
       "SELECT 'prior-off-' || staff.id || '-' || days.n,'prior-off-only',staff.id," +
