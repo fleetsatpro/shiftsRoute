@@ -51,6 +51,20 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
 
+    // The workers.dev hostname is an internal origin for the public-host
+    // bridge, not a second public entry point. The bridge injects this
+    // server-side secret; reject direct requests before CORS or API routing.
+    if (url.hostname === 'shiftsroutes.griphilgaming.workers.dev') {
+      const expected = env.SHIFTSROUTE_ORIGIN_SECRET;
+      const supplied = request.headers.get('x-shiftsroute-origin-secret') || '';
+      if (!expected || !safeEqual(supplied, expected)) {
+        return new Response('Not found', {
+          status: 404,
+          headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
+    }
+
     // ── CORS preflight (for local dev) ───────────────────────────────────
     if (request.method === 'OPTIONS') {
       return new Response(null, {
