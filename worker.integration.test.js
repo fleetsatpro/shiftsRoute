@@ -351,12 +351,12 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
         date+' must have one additional primary Duty Ops day cover');
     }
 
-    // 21 December is Patrick's safe second-manager relief opportunity:
-    // four full off days (17–20 Dec) follow his 12–16 Dec primary block,
-    // then the 21 Dec relief sits immediately before his 22–25 Dec primary block.
+    // 23 December is Patrick's safe second-manager relief opportunity:
+    // four full off days (19–22 Dec) follow his 14–18 Dec primary block,
+    // then the 23 Dec relief sits immediately before his 24–27 Dec primary block.
     // Hilda remains on primary day duty; Patrick is the second manager only if
     // a real SCE day shortage is recorded.
-    const managerReliefDate = '2026-12-21';
+    const managerReliefDate = '2026-12-23';
 
     const noShortageManagerRelief = await fetch(baseUrl + '/api/workforce/relief-assignments', {
       method: 'POST',

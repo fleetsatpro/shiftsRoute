@@ -27,7 +27,7 @@ Four core controllers are staggered on a 20-day cycle: 5 day shifts / 5 off / 5 
 
 ## Duty Ops Managers
 
-Hilda and Patrick are the two named Duty Ops Managers for this rota. Their work is day-shift only. The complementary 36-day patterns give Hilda `DDDDOOOODDDDDOOOOO` (`D` = primary manager day, `O` = off); Patrick has the complement. Each therefore works alternating four- and five-day blocks with four- and five-day recovery blocks, and exactly one is on primary manager duty each date.
+Hilda and Patrick are the two named Duty Ops Managers for this rota. Their work is day-shift only. The complementary 36-day patterns give Hilda `DDDDOOOODDDDDOOOOODDDDDOOOODDDDOOOOO` (`D` = primary manager day, `O` = off); Patrick has the complement. Each therefore works alternating four- and five-day blocks with four- and five-day recovery blocks, and exactly one is on primary manager duty each date.
 
 A second manager may appear on the same day shift only as an explicitly approved reliever. The relief process must establish:
 1. the other named manager is the primary manager for that date (or their primary assignment is marked uncovered because of leave / a qualification exception);
