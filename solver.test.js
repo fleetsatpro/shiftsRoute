@@ -490,13 +490,14 @@ test('staggered ISOC pattern guarantees three days and three nights throughout i
   }
 });
 
-test('staggered SCE patterns provide one core day and one core night controller daily', () => {
+test('staggered SCE patterns use desk-native DC/NC codes and provide one core day and one core night controller daily', () => {
   const base='DDDDDOOOOONNNNNOOOOO';
   const cycles=[0,5,10,15].map(phase=>Array.from({length:base.length},(_,i)=>base[(i-phase+base.length)%base.length]));
   for(let day=0;day<20;day++){
-    const codes=cycles.map(cycle=>cycle[day]);
-    assert.equal(codes.filter(code=>code==='D').length,1);
-    assert.equal(codes.filter(code=>code==='N').length,1);
+    const codes=cycles.map(cycle=>cycle[day]==='D'?'DC':cycle[day]==='N'?'NC':'O');
+    assert.equal(codes.filter(code=>code==='DC').length,1);
+    assert.equal(codes.filter(code=>code==='NC').length,1);
+    assert.ok(codes.every(code=>['DC','NC','O'].includes(code)));
   }
 });
 

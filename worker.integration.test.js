@@ -326,6 +326,28 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     const initialSce = await generateDepartment('SCE');
     const initialIsoc = await generateDepartment('ISOC');
 
+    const coverageCount = (schedule, date, code, departmentId, excludeManagers = false) =>
+      schedule.assignments.filter(row => {
+        const target = row.coverage_department_id || row.department_id;
+        const effectiveCode = row.coverage_shift_code || row.shift_code;
+        return row.date === date && target === departmentId && effectiveCode === code
+          && !['O','L','PL','ML','SL'].includes(row.shift_code)
+          && (!excludeManagers || row.role !== 'duty_ops_manager');
+      }).length;
+    for (let day=1;day<=31;day++) {
+      const date='2026-12-'+String(day).padStart(2,'0');
+      assert.equal(coverageCount(initialIsoc,date,'D','ISOC'),3,
+        date+' must retain exactly three ISOC day controllers');
+      assert.equal(coverageCount(initialIsoc,date,'N','ISOC'),3,
+        date+' must retain exactly three ISOC night controllers');
+      assert.equal(coverageCount(initialSce,date,'DC','SCE',true),1,
+        date+' must have one independent SCE day controller');
+      assert.equal(coverageCount(initialSce,date,'NC','SCE'),1,
+        date+' must have one independent SCE night controller');
+      assert.equal(coverageCount(initialSce,date,'DC','SCE'),2,
+        date+' must have one additional primary Duty Ops day cover');
+    }
+
     // Patrick is off on 19–23 December after his 14–18 December duty block.
     // On 23 December four full recovery days precede relief, and his next
     // primary block is 24–27 December; relief plus that block is five duties.
