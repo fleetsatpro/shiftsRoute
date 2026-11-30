@@ -1,0 +1,37 @@
+name: Public route diagnostic
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/public-route-diagnostic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Capture public and upstream health responses
+        shell: bash
+        run: |
+          set -uo pipefail
+          urls=(
+            "https://wsishifts.sonalit.com/api/health"
+            "https://rocshift.sonalit.com/api/health"
+            "https://shiftsroutes.griphilgaming.workers.dev/api/health"
+          )
+          for url in "${urls[@]}"; do
+            headers="$(mktemp)"
+            body="$(mktemp)"
+            status="$(curl --silent --show-error --max-time 20 -D "$headers" -o "$body" -w '%{http_code}' -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' "$url" || true)"
+            printf '\n===== %s =====\nHTTP_STATUS=%s\n' "$url" "$status"
+            grep -iE '^(HTTP/|server:|cf-ray:|cf-mitigated:|content-type:|location:|x-shiftsroute-upstream:)' "$headers" || true
+            printf 'BODY='
+            head -c 1200 "$body" || true
+            printf '\n'
+            rm -f "$headers" "$body"
+          done
