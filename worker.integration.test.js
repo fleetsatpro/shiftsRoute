@@ -357,6 +357,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
       "UPDATE workforce_relief_assignments SET display_code='FSA' WHERE id='" + requested.id + "';"
     ], persistDir), /FSA display is restricted to an authorised Field Supervisor/i);
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE workforce_relief_assignments SET staff_id='mercy' WHERE id='" + requested.id + "';"
+    ], persistDir), /Only active, eligible cross-desk controllers or Field Supervisors/i);
     // Direct D1 updates must not retarget an active relief reservation to a
     // shift the receiving desk does not operate or to a month with no baseline.
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
