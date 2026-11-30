@@ -1537,7 +1537,16 @@ export default {
 
         const leaveByStaff = Object.create(null);
         for (const s of staffRows) leaveByStaff[s.id] = Object.create(null);
-        for (const row of leaveRows) leaveByStaff[row.staff_id][row.date] = row.leave_type || 'L';
+        for (const row of leaveRows) {
+          leaveByStaff[row.staff_id][row.date] = row.leave_type || 'L';
+          const scheduledRotation = fixedAssignments[row.staff_id]?.[row.date];
+          // Leave is an absence, not a roster suggestion. A pending or approved
+          // leave record suppresses the generated rotation work/off marker;
+          // the solver starts the date as the leave code instead.
+          if (scheduledRotation?.assignment_source === 'rotation') {
+            delete fixedAssignments[row.staff_id][row.date];
+          }
+        }
 
         const { results: trainingRows } = await env.DB.prepare(
           "SELECT staff_id,date,marker_code FROM workforce_staff_markers WHERE status='approved' AND date LIKE ? AND staff_id IN (" +
@@ -1546,7 +1555,10 @@ export default {
         for (const marker of trainingRows) {
           if (!fixedAssignments[marker.staff_id]) fixedAssignments[marker.staff_id] = Object.create(null);
           const existingFixed = fixedAssignments[marker.staff_id][marker.date];
-          if (!existingFixed || (existingFixed.assignment_source === 'rotation' && existingFixed.shift_code === 'O')) {
+          // Approved training replaces any generated rotation code for that
+          // date. It remains locked and never counts toward independent desk
+          // coverage; leave/training overlap is rejected by D1.
+          if (!existingFixed || existingFixed.assignment_source === 'rotation') {
             fixedAssignments[marker.staff_id][marker.date] = { shift_code: marker.marker_code, assignment_source:'training' };
           }
         }
