@@ -562,6 +562,16 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     });
     assert.equal(unassignedReliefOnlySchedule.status, 404,
       'a relief-only qualification alone must not unlock another desk’s roster view');
+    const requestRelief = (cookie, staff_id, duty_date, {
+      target_department_id = 'ISOC', shift_code = 'D', display_code = shift_code,
+    } = {}) => fetch(baseUrl + '/api/workforce/relief-assignments', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id, duty_date, target_department_id, shift_code, display_code,
+        reason: 'An unexpected absence has reduced the receiving desk below its required minimum',
+      }),
+    });
     const clintonDate = [...new Set(isocWithWayneRelief.assignments
       .filter(row => row.department_id === 'ISOC' && row.shift_code === 'D' && row.date !== wayneReliefDate)
       .map(row => row.date))][0];
