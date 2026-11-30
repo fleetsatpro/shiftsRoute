@@ -30,6 +30,7 @@ Store policy as records, not name-based branches in application code.
 - Department qualification: staff member, department, eligible day/night shifts, priority, effective dates, approving actor and evidence/reference.
 - Shift policy: maximum consecutive work days, minimum rest between shifts, night-rest rule, weekly/period hour limits, night eligibility, emergency-only flag and effective dates.
 - Coverage demand: per department, date pattern, shift, minimum/maximum headcount and required capabilities.
+- Non-negotiable daily floors: ISOC requires at least 3 independent controllers on D and 3 on N every calendar day; SCE/SCM requires at least 2 on DC and 1 on NC every calendar day. Draft shortages are explicit; publication and leave approval cannot reduce a published shift below the floor.
 - Duty Ops rota: one daily day-duty assignment, manager, assignment type (floating or team-cover), coverage department when filling a shortage, reason and approval metadata.
 - Schedule run: policy snapshot/version, solver version, input snapshot, objective score, hard-constraint results, soft-constraint/fairness metrics, warnings and audit trail.
 - Exceptions: requested by, approved by, reason, affected person/date/shift, expiry and before/after values.

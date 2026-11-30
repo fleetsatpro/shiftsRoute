@@ -22,6 +22,30 @@ An unknown code is a data-quality fault. It must remain visibly unknown; it must
 
 The visible code and the actual coverage assignment are intentionally separate. For an FSA cell, coverage_department_id and coverage_shift_code identify the desk and shift being relieved. This means a Field Supervisor can display FSA while contributing to one precise day/night minimum.
 
+## Mandatory daily coverage floors
+
+The following are hard operating minima for every calendar date, including
+weekends and public holidays:
+
+| Desk | Day shift | Night shift |
+|---|---:|---:|
+| ISOC | At least 3 independent staff (D) | At least 3 independent staff (N) |
+| SCE/SCM | At least 2 independent staff (DC) | At least 1 independent staff (NC) |
+
+These are minimums, not optional targets. A draft can be generated with an
+explicit date/shift shortfall so Duty Ops can resolve it, but publication is
+blocked until every day and night shift in the month reaches its floor.
+Coverage counts active, qualified staff only. Approved FSA relief counts once
+against its recorded target desk/shift. Trainee (T), leave, inactive staff and
+off-duty assignments never count as independent coverage.
+
+The same floors are enforced at the data boundary: department settings cannot
+be lowered below these values; published rosters cannot be edited or deleted;
+and approving leave against a published roster is rejected if it would make
+that specific shift under-covered. Pending leave is treated as a planned
+absence for shortage calculations, allowing Duty Ops to arrange and publish
+approved relief before approving the leave.
+
 ## Cross-desk relief policy
 
 Cross-qualification is not routine roster eligibility. A relief-only qualification proves that an employee may be considered for a named desk; it does not allow the solver to select them automatically.

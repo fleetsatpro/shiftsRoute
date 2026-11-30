@@ -8,6 +8,10 @@ const DEPT_CODES = {
   ISOC: { day: 'D',  night: 'N'  },
   SCE:  { day: 'DC', night: 'NC' },
 };
+const COVERAGE_MINIMUMS = {
+  ISOC: { day: 3, night: 3 },
+  SCE: { day: 2, night: 1 },
+};
 const CYCLE_ORDER = {
   ISOC: ['D', 'N', 'O', 'L'],
   SCE:  ['DC', 'NC', 'O', 'L'],
@@ -1069,6 +1073,13 @@ function renderScheduleMetrics() {
     return;
   }
   const codes = DEPT_CODES[state.department];
+  const floors = COVERAGE_MINIMUMS[state.department] || { day: 0, night: 0 };
+  el('metricDayFloor').textContent = floors.day
+    ? `Hard minimum: ${floors.day} independent staff every calendar day`
+    : 'No operational minimum configured';
+  el('metricNightFloor').textContent = floors.night
+    ? `Hard minimum: ${floors.night} independent staff every calendar night`
+    : 'No operational minimum configured';
   const inThisDesk = row => !row.coverage_department_id || row.coverage_department_id === state.department;
   const assignedCode = row => row.coverage_shift_code || row.shift_code;
   const staff = new Set(rows.map(row => row.staff_id));
@@ -1093,7 +1104,9 @@ function renderGrid() {
     const banner = document.createElement('div');
     banner.className = 'warnings-banner';
     const heading = document.createElement('strong');
-    heading.textContent = 'Coverage warnings';
+    heading.textContent = state.schedule.notes.includes('HARD MINIMUM NOT MET')
+      ? 'Mandatory minimum coverage deficits'
+      : 'Coverage warnings';
     const message = document.createElement('p');
     message.textContent = state.schedule.notes.replace(/^Warnings:\s*/, '');
     banner.append(heading, message);

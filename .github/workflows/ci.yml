@@ -218,7 +218,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$RELEASE_COMMIT_MESSAGE" in
-            "release(production): shiftsRoute 0007"*)
+            "release(production): shiftsRoute 0008"*)
               echo "authorized=true" >> "$GITHUB_OUTPUT"
               echo "Explicit production release guard passed."
               ;;
@@ -242,7 +242,7 @@ jobs:
         if: steps.release-guard.outputs.authorized == 'true'
         run: npm install --no-audit --no-fund
 
-      - name: Confirm 0007 is the only pending production migration
+      - name: Confirm 0008 is the only pending production migration
         if: steps.release-guard.outputs.authorized == 'true'
         shell: bash
         run: |
@@ -250,47 +250,47 @@ jobs:
           npx wrangler d1 migrations list raw-ter-shift --remote --config wrangler.toml | tee migration-preflight.txt
           pending="$(grep -oE '000[0-9]_[[:alnum:]_.-]+' migration-preflight.txt | sort -u || true)"
           printf 'Pending migrations: %s\n' "$pending"
-          test "$pending" = "0007_reference_roster_relief.sql"
+          test "$pending" = "0008_non_negotiable_minimum_coverage.sql"
 
       - name: Export production D1 before migration
         if: steps.release-guard.outputs.authorized == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          npx wrangler d1 export raw-ter-shift --remote --skip-confirmation --output=shiftsroute-prod-pre-0007.sql --config wrangler.toml
-          test -s shiftsroute-prod-pre-0007.sql
-          sha256sum shiftsroute-prod-pre-0007.sql | tee shiftsroute-prod-pre-0007.sha256
+          npx wrangler d1 export raw-ter-shift --remote --skip-confirmation --output=shiftsroute-prod-pre-0008.sql --config wrangler.toml
+          test -s shiftsroute-prod-pre-0008.sql
+          sha256sum shiftsroute-prod-pre-0008.sql | tee shiftsroute-prod-pre-0008.sha256
           printf 'Backup file size: '
-          wc -c < shiftsroute-prod-pre-0007.sql
+          wc -c < shiftsroute-prod-pre-0008.sql
 
       - name: Retain pre-migration production backup
         if: steps.release-guard.outputs.authorized == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: shiftsroute-production-d1-pre-0007-${{ github.run_id }}
+          name: shiftsroute-production-d1-pre-0008-${{ github.run_id }}
           path: |
-            shiftsroute-prod-pre-0007.sql
-            shiftsroute-prod-pre-0007.sha256
+            shiftsroute-prod-pre-0008.sql
+            shiftsroute-prod-pre-0008.sha256
           if-no-files-found: error
           retention-days: 90
 
-      - name: Apply production D1 migration 0007
+      - name: Apply production D1 migration 0008
         if: steps.release-guard.outputs.authorized == 'true'
         run: npx wrangler d1 migrations apply raw-ter-shift --remote --force --config wrangler.toml
 
-      - name: Verify production migration and operational records
+      - name: Verify production migration and mandatory coverage guards
         if: steps.release-guard.outputs.authorized == 'true'
         shell: bash
         run: |
           set -euo pipefail
           npx wrangler d1 migrations list raw-ter-shift --remote --config wrangler.toml | tee migration-postflight.txt
-          if grep -Fq "0007_reference_roster_relief.sql" migration-postflight.txt; then
-            echo "Migration 0007 remains pending."
+          if grep -Fq "0008_non_negotiable_minimum_coverage.sql" migration-postflight.txt; then
+            echo "Migration 0008 remains pending."
             exit 1
           fi
-          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT id,name,department_id,active,employment_end_date FROM staff WHERE id IN ('mercy-dorice','clinton-juma','david','griffin') ORDER BY id;"
-          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT staff_id,night_mode FROM staff_shift_policies WHERE staff_id='wayne';"
-          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT name FROM d1_migrations WHERE name='0007_reference_roster_relief.sql';"
+          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT id,day_min,day_max,night_min,night_max,day_code,night_code,operational_team FROM departments WHERE id IN ('ISOC','SCE') ORDER BY id;"
+          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT name FROM d1_migrations WHERE name='0008_non_negotiable_minimum_coverage.sql';"
+          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('trg_departments_minimum_coverage_insert','trg_departments_minimum_coverage_update','trg_schedule_minimum_coverage_publish','trg_schedule_no_published_insert','trg_published_shift_assignments_no_insert','trg_published_shift_assignments_no_update','trg_published_shift_assignments_no_delete','trg_published_schedule_no_rollback','trg_leave_published_minimum_coverage_insert','trg_leave_published_minimum_coverage_update','trg_relief_shortage_capacity_insert','trg_relief_shortage_capacity_update','trg_staff_deactivation_published_minimum') ORDER BY name;"
 
       - name: Deploy routesa with production configuration
         if: steps.release-guard.outputs.authorized == 'true'
@@ -308,3 +308,13 @@ jobs:
           set -euo pipefail
           npx wrangler deployments list --config wrangler.toml
           npx wrangler deployments list --config wrangler.shiftsroutes.toml
+      - name: Smoke-test both public operational portals
+        if: steps.release-guard.outputs.authorized == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for origin in https://wsishifts.sonalit.com https://rocshift.sonalit.com; do
+            response="$(curl --fail --silent --show-error --retry 12 --retry-delay 2 --retry-all-errors "${origin}/api/health")"
+            printf '%s\n' "$response"
+            printf '%s' "$response" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'
+          done

@@ -309,6 +309,37 @@ export function generateSchedule({
     priorFinalState, lockedAssignments, assignmentMeta,
   });
 
+  // Final, explicit coverage audit after the balancing pass. Trainee markers
+  // never count as independent coverage; FSA counts only against its recorded
+  // receiving desk and shift.
+  const coverageShortfalls = [];
+  for (let day = 1; day <= nDays; day++) {
+    const date = dateStr(month, day);
+    for (const shiftCode of [dayCode, nightCode]) {
+      const minimum = shiftCode === dayCode ? department.day_min : department.night_min;
+      const required = Number(minimum || 0);
+      if (required <= 0) continue;
+      const covered = coverageCount(day, shiftCode);
+      if (covered < required) {
+        const shortfall = {
+          date,
+          department_id: department.id,
+          shift_code: shiftCode,
+          shift_type: shiftCode === dayCode ? 'day' : 'night',
+          covered,
+          minimum: required,
+          shortfall: required - covered,
+        };
+        coverageShortfalls.push(shortfall);
+        warnings.push(
+          department.id + ' ' + date + ': HARD MINIMUM NOT MET for ' +
+          shortfall.shift_type + ' shift (' + covered + '/' + required +
+          ' independent staff; short ' + shortfall.shortfall + ')'
+        );
+      }
+    }
+  }
+
   const assignments = Object.create(null);
   for (const person of staff) {
     assignments[person.id] = Object.create(null);
@@ -316,7 +347,7 @@ export function generateSchedule({
       assignments[person.id][dateStr(month, day)] = state[person.id][day];
     }
   }
-  return { assignments, assignmentMeta, warnings, totals, fixedConflicts };
+  return { assignments, assignmentMeta, warnings, totals, fixedConflicts, coverageShortfalls };
 }
 
 function variance(values) {
