@@ -65,3 +65,6 @@ Migration `0015_duty_ops_coverage_metadata_guard.sql` allows primary Duty Ops co
 
 
 Migration `0016_rephase_sce_for_recovery_safe_relief.sql` rephases the four SCE controller rotations together, preserving exactly one core `DC` and one core `NC` each day while making Chebet's 23 December assignment the final day of a work block followed by five full days off. This lets the 23 December second-manager relief scenario be tested without a work-block interruption.
+
+
+Migration `0017_relief_target_shift_code_integrity.sql` enforces each receiving desk's day/night shift codes at the D1 insert and update boundaries, mirroring Worker validation and preventing direct SQL from changing SCE `DC`/`NC` relief into ISOC `D`/`N` codes.
