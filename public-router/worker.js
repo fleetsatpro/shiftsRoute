@@ -12,7 +12,7 @@ const HOP_BY_HOP = [
 ];
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const incoming = new URL(request.url);
     const target = new URL(incoming.pathname + incoming.search, UPSTREAM);
     const headers = new Headers(request.headers);
@@ -21,6 +21,21 @@ export default {
     for (const name of HOP_BY_HOP) headers.delete(name);
     headers.delete("host");
     headers.delete("content-length");
+
+    // Never trust a client-supplied origin credential. The bridge attaches
+    // its own secret binding, which the upstream Worker validates.
+    headers.delete("x-shiftsroute-origin-secret");
+    const originSecret = env?.SHIFTSROUTE_ORIGIN_SECRET;
+    if (typeof originSecret !== "string" || originSecret.length < 32) {
+      return new Response(JSON.stringify({
+        ok: false,
+        error: "ShiftsRoute origin bridge is not configured",
+      }), {
+        status: 503,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+    headers.set("x-shiftsroute-origin-secret", originSecret);
     headers.set("x-forwarded-host", incoming.host);
     headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
 
