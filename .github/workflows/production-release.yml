@@ -16,13 +16,23 @@ concurrency:
 
 jobs:
   release:
-    if: ${{ startsWith(github.event.head_commit.message, 'release(production): shiftsRoute 0007') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 5e24ad96b49005e1d1d841f0ec87b02a
     steps:
+      - name: Enforce explicit release-commit guard
+        shell: bash
+        env:
+          RELEASE_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_COMMIT_MESSAGE" in
+            "release(production): shiftsRoute 0007"*) echo "Release guard passed." ;;
+            *) echo "Refusing to release from an unapproved commit message." ; exit 1 ;;
+          esac
+
       - name: Check out merged release source
         uses: actions/checkout@v4
 
