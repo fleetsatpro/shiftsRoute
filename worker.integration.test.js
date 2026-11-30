@@ -354,6 +354,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       body: JSON.stringify({ status: 'approved' }),
     });
     assert.equal(approval.status, 200, await approval.clone().text());
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE workforce_relief_assignments SET display_code='FSA' WHERE id='" + requested.id + "';"
+    ], persistDir), /FSA display is restricted to an authorised Field Supervisor/i);
     // Direct D1 updates must not retarget an active relief reservation to a
     // shift the receiving desk does not operate or to a month with no baseline.
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
@@ -406,6 +409,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       body: JSON.stringify({ status: 'approved' }),
     });
     assert.equal(clintonApproved.status, 200, await clintonApproved.clone().text());
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE workforce_relief_assignments SET display_code='D' WHERE id='" + clintonRelief.id + "';"
+    ], persistDir), /Field Supervisor deployments must use the FSA display code/i);
     const isocWithFsa = await generateDepartment('ISOC');
     const fsaRow = isocWithFsa.assignments.find(row => row.staff_id === 'clinton-juma' && row.date === clintonDate);
     assert.equal(fsaRow?.shift_code, 'FSA');
