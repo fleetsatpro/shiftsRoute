@@ -5,6 +5,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import shiftsRouteWorker from './index.js';
+import publicRouterWorker from './public-router/worker.js';
 
 const config = 'wrangler.routesa.preview.toml';
 const database = 'raw-ter-shift-preview';
@@ -41,6 +43,62 @@ async function waitForWorker(child) {
   }
   throw lastError || new Error('Timed out waiting for local Worker');
 }
+
+
+test('workers.dev origin rejects direct traffic and accepts only the bridge secret', async () => {
+  const secret = 'test-shiftsroute-origin-secret-32-bytes';
+  const env = { SHIFTSROUTE_ORIGIN_SECRET: secret };
+  const url = 'https://shiftsroutes.griphilgaming.workers.dev/api/health';
+
+  const missing = await shiftsRouteWorker.fetch(new Request(url), env, {});
+  assert.equal(missing.status, 404);
+
+  const incorrect = await shiftsRouteWorker.fetch(new Request(url, {
+    headers: { 'x-shiftsroute-origin-secret': 'attacker-controlled-value' },
+  }), env, {});
+  assert.equal(incorrect.status, 404);
+
+  const authorized = await shiftsRouteWorker.fetch(new Request(url, {
+    headers: { 'x-shiftsroute-origin-secret': secret },
+  }), env, {});
+  assert.equal(authorized.status, 200);
+  assert.deepEqual((await authorized.json()).ok, true);
+});
+
+test('public bridge replaces client origin credentials with its secret binding', async () => {
+  const originalFetch = globalThis.fetch;
+  const secret = 'server-side-shiftsroute-origin-secret-32-bytes';
+  let forwardedRequest;
+  globalThis.fetch = async request => {
+    forwardedRequest = request;
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  try {
+    const response = await publicRouterWorker.fetch(new Request(
+      'https://wsishifts.sonalit.com/api/health',
+      { headers: { 'x-shiftsroute-origin-secret': 'attacker-controlled-value' } },
+    ), { SHIFTSROUTE_ORIGIN_SECRET: secret });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-shiftsroute-upstream'), 'shiftsroutes');
+    assert.equal(forwardedRequest.headers.get('x-shiftsroute-origin-secret'), secret);
+    assert.equal(forwardedRequest.headers.get('x-forwarded-host'), 'wsishifts.sonalit.com');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('public bridge fails closed when its origin secret is missing', async () => {
+  const response = await publicRouterWorker.fetch(
+    new Request('https://wsishifts.sonalit.com/api/health'),
+    {},
+  );
+  assert.equal(response.status, 503);
+});
 
 test('real Worker + isolated local D1: enrollment, authentication, authorization and logout', async () => {
   const persistDir = await mkdtemp(join(tmpdir(), 'shiftsroute-d1-'));
