@@ -47,3 +47,53 @@ export function buildCsv(assignments, month) {
   }
   return lines.join('\n');
 }
+
+
+const PRIOR_WORK_CODES = new Set(['D','N','DC','NC','T','FSA','MD','MN']);
+
+/**
+ * Summarise the most recent continuous work/rest run for a person.
+ * Rows may include assignments from more than one operational desk.
+ * The last work type is retained even when the latest dates are off-days.
+ */
+export function summarizePriorFinalStateRows(entries = []) {
+  const rows = (entries || [])
+    .filter(entry => typeof entry?.date === 'string')
+    .map(entry => ({
+      date: entry.date,
+      code: entry.code || entry.coverage_shift_code || entry.shift_code,
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (!rows.length) return null;
+
+  const lastWork = rows.find(row => PRIOR_WORK_CODES.has(row.code));
+  const lastShift = lastWork
+    ? (['N','NC','MN'].includes(lastWork.code) ? 'night' : 'day')
+    : null;
+
+  const latestIsWork = PRIOR_WORK_CODES.has(rows[0].code);
+  let consecutiveWork = 0;
+  let consecutiveRestDays = 0;
+  let previousDate = null;
+
+  for (const row of rows) {
+    if (previousDate) {
+      const gap = Math.round(
+        (Date.parse(previousDate + 'T00:00:00Z') - Date.parse(row.date + 'T00:00:00Z')) / 86400000
+      );
+      if (gap !== 1) break;
+    }
+
+    const isWork = PRIOR_WORK_CODES.has(row.code);
+    if (latestIsWork) {
+      if (!isWork) break;
+      consecutiveWork++;
+    } else {
+      if (isWork) break;
+      consecutiveRestDays++;
+    }
+    previousDate = row.date;
+  }
+
+  return { lastShift, consecutiveWork, consecutiveRestDays };
+}

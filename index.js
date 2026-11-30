@@ -22,7 +22,7 @@
 //   GET    /api/health                    → { ok: true, ts }           [none]
 
 import { generateSchedule, daysInMonth, dateStr } from './solver.js';
-import { buildCsv, isValidCalendarDate, isValidMonth } from './helpers.js';
+import { buildCsv, isValidCalendarDate, isValidMonth, summarizePriorFinalStateRows } from './helpers.js';
 import {
   sha256Hex,
   hashPin,
@@ -1043,7 +1043,7 @@ export default {
         const dept = isAdmin ? requestedDept : me.department_id;
         if (dept) {
           const { results } = await env.DB.prepare(
-            "SELECT DISTINCT s.id, s.name, s.department_id, s.role, s.pin_set FROM staff s JOIN staff_department_qualifications q ON q.staff_id=s.id WHERE q.department_id = ? AND s.active=1 AND s.role NOT IN ('duty_ops_manager','technical_assistant') AND (? = 1 OR COALESCE(q.relief_only,0)=0) AND q.effective_from <= date('now') AND (q.effective_to IS NULL OR q.effective_to >= date('now')) ORDER BY s.name"
+            "SELECT DISTINCT s.id, s.name, s.department_id, s.role, s.pin_set FROM staff s JOIN staff_department_qualifications q ON q.staff_id=s.id WHERE q.department_id = ? AND s.active=1 AND (? = 1 OR COALESCE(q.relief_only,0)=0) AND q.effective_from <= date('now') AND (q.effective_to IS NULL OR q.effective_to >= date('now')) ORDER BY s.name"
           ).bind(dept, isAdmin ? 1 : 0).all();
           return json(results);
         }
@@ -2259,7 +2259,7 @@ async function getPriorFinalState(db,month,departmentId,staffRows,dept){
   for(const person of staffRows){
     const [scheduleRows,dutyRows]=await Promise.all([
       previousSchedule?db.prepare(
-        "SELECT date,shift_code,coverage_shift_code FROM shift_assignments WHERE schedule_id=? AND staff_id=? ORDER BY date DESC LIMIT 7"
+        "SELECT date,shift_code,coverage_shift_code FROM shift_assignments WHERE schedule_id=? AND staff_id=? ORDER BY date DESC LIMIT 14"
       ).bind(previousSchedule.id,person.id).all():Promise.resolve({results:[]}),
       db.prepare(
         "SELECT duty_date AS date,'MD' AS shift_code,'MD' AS coverage_shift_code FROM duty_ops_assignments " +
@@ -2272,23 +2272,9 @@ async function getPriorFinalState(db,month,departmentId,staffRows,dept){
       const old=byDate.get(row.date);
       if(!old||(!workCodes.has(old.code)&&workCodes.has(code)))byDate.set(row.date,{date:row.date,code});
     }
-    const rows=[...byDate.values()].sort((a,b)=>b.date.localeCompare(a.date));
-    if(!rows.length)continue;
-    let lastShift=null,consecutiveWork=0,consecutiveRestDays=0,previous=null;
-    for(const row of rows){
-      const isWork=workCodes.has(row.code);
-      if(!lastShift&&isWork)lastShift=['N','NC','MN'].includes(row.code)?'night':'day';
-      if(previous){
-        const gap=Math.round((Date.parse(previous+'T00:00:00Z')-Date.parse(row.date+'T00:00:00Z'))/86400000);
-        if(gap!==1)break;
-      }
-      if(consecutiveWork===0&&consecutiveRestDays===0&&isWork)consecutiveWork++;
-      else if(consecutiveWork>0&&isWork)consecutiveWork++;
-      else if(consecutiveWork===0&&!isWork)consecutiveRestDays++;
-      else break;
-      previous=row.date;
-    }
-    prior[person.id]={lastShift,consecutiveWork,consecutiveRestDays};
+    const rows=[...byDate.values()];
+    const summary=summarizePriorFinalStateRows(rows);
+    if(summary)prior[person.id]=summary;
   }
   return Object.keys(prior).length?prior:null;
 }

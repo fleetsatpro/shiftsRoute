@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCsv, isValidCalendarDate, isValidMonth } from './helpers.js';
+import { buildCsv, isValidCalendarDate, isValidMonth, summarizePriorFinalStateRows } from './helpers.js';
 
 test('calendar validation rejects impossible and malformed dates/months', () => {
   assert.equal(isValidCalendarDate('2026-11-27'), true);
@@ -24,4 +24,37 @@ test('CSV export quotes fields and neutralizes spreadsheet formulas', () => {
   assert.ok(csv.includes('"ISOC","Cross Desk","SCE"'));
   assert.ok(csv.includes('"FSA:ISOC/D"'));
   assert.ok(csv.startsWith('"Department","Staff","Home Team","2026-11-01"'));
+});
+
+
+test('prior final state retains the most recent work shift when the month ends with off-days', () => {
+  const state = summarizePriorFinalStateRows([
+    { date: '2026-11-30', code: 'O' },
+    { date: '2026-11-29', code: 'O' },
+    { date: '2026-11-28', code: 'O' },
+    { date: '2026-11-27', code: 'N' },
+    { date: '2026-11-26', code: 'N' },
+  ]);
+  assert.deepEqual(state, { lastShift: 'night', consecutiveWork: 0, consecutiveRestDays: 3 });
+});
+
+test('prior final state carries an earned four-day recovery block across the month boundary', () => {
+  const state = summarizePriorFinalStateRows([
+    { date: '2026-11-30', code: 'O' },
+    { date: '2026-11-29', code: 'O' },
+    { date: '2026-11-28', code: 'O' },
+    { date: '2026-11-27', code: 'O' },
+    { date: '2026-11-26', code: 'N' },
+  ]);
+  assert.deepEqual(state, { lastShift: 'night', consecutiveWork: 0, consecutiveRestDays: 4 });
+});
+
+test('prior final state counts a live work streak without resetting at month end', () => {
+  const state = summarizePriorFinalStateRows([
+    { date: '2026-11-30', code: 'DC' },
+    { date: '2026-11-29', code: 'DC' },
+    { date: '2026-11-28', code: 'DC' },
+    { date: '2026-11-27', code: 'O' },
+  ]);
+  assert.deepEqual(state, { lastShift: 'day', consecutiveWork: 3, consecutiveRestDays: 0 });
 });

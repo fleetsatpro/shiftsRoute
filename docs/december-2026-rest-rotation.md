@@ -33,7 +33,7 @@ A second manager may appear on the same day shift only as an explicitly approved
 1. the other named manager is the primary manager for that date (or their primary assignment is marked uncovered because of leave / a qualification exception);
 2. the reliever is on an off-cycle date and has completed at least four full recovery days;
 3. the receiving desk has a verified staffing shortage and the reliever has an effective target-desk day qualification; and
-4. the additional duty does not exceed five consecutive workdays or break the next planned work block.
+4. the reliever still has at least four full days off after the relief shift, without exceeding five consecutive workdays or breaking the next planned work block.
 
 A manager cannot be manually placed on a recovery day as primary Duty Ops. If the scheduled manager has pending or approved leave, their primary slot is shown as uncovered. A second manager can fill an actual shortage only through the separately audited relief workflow.
 
