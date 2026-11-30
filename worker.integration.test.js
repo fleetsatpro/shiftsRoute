@@ -351,26 +351,43 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
         date+' must have one additional primary Duty Ops day cover');
     }
 
-    // Patrick is off on 19–23 December after his 14–18 December duty block.
-    // On 23 December four full recovery days precede relief, and his next
-    // primary block is 24–27 December; relief plus that block is five duties.
-    const managerReliefDate = '2026-12-23';
-    const hildaAbsence = await fetch(baseUrl + '/api/leave', {
-      method: 'POST',
-      headers: { cookie: mercyCookie, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        staff_id: 'hilda', date: managerReliefDate, status: 'approved', leave_type: 'SL',
-      }),
-    });
-    assert.equal(hildaAbsence.status, 201, await hildaAbsence.clone().text());
+    // 21 December is Patrick's safe second-manager relief opportunity:
+    // four full off days (17–20 Dec) follow his 12–16 Dec primary block,
+    // then the 21 Dec relief sits immediately before his 22–25 Dec primary block.
+    // Hilda remains on primary day duty; Patrick is the second manager only if
+    // a real SCE day shortage is recorded.
+    const managerReliefDate = '2026-12-21';
 
-    const patrickManagerRelief = await fetch(baseUrl + '/api/workforce/relief-assignments', {
+    const noShortageManagerRelief = await fetch(baseUrl + '/api/workforce/relief-assignments', {
       method: 'POST',
-      headers: { cookie: griffinCookie, 'content-type': 'application/json' },
+      headers: { cookie: hildaCookie, 'content-type': 'application/json' },
       body: JSON.stringify({
         staff_id: 'patrick', duty_date: managerReliefDate, target_department_id: 'SCE',
         shift_code: 'DC', display_code: 'DC',
-        reason: 'Primary manager absent; second manager covers verified SCE day shortage',
+        reason: 'Check whether a second Duty Ops Manager is justified by a real SCE shortage',
+      }),
+    });
+    assert.equal(noShortageManagerRelief.status, 409, await noShortageManagerRelief.clone().text());
+    assert.match((await noShortageManagerRelief.json()).error, /already meets its minimum/i);
+
+    // Chebet is the single core SCE day controller on 21 December. Approved
+    // leave reduces actual coverage to one; Hilda remains the primary manager.
+    const chebetAbsence = await fetch(baseUrl + '/api/leave', {
+      method: 'POST',
+      headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'chebet', date: managerReliefDate, status: 'approved', leave_type: 'SL',
+      }),
+    });
+    assert.equal(chebetAbsence.status, 201, await chebetAbsence.clone().text());
+
+    const patrickManagerRelief = await fetch(baseUrl + '/api/workforce/relief-assignments', {
+      method: 'POST',
+      headers: { cookie: hildaCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'patrick', duty_date: managerReliefDate, target_department_id: 'SCE',
+        shift_code: 'DC', display_code: 'DC',
+        reason: 'Chebet absent; Patrick is second manager filling the verified SCE day shortage',
       }),
     });
     assert.equal(patrickManagerRelief.status, 201, await patrickManagerRelief.clone().text());
@@ -383,27 +400,33 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(patrickReliefApproval.status, 200, await patrickReliefApproval.clone().text());
 
     const managerRelievedSce = await generateDepartment('SCE');
+    const primaryManagerRow = managerRelievedSce.assignments.find(row =>
+      row.staff_id === 'hilda' && row.date === managerReliefDate && row.shift_code === 'DC'
+      && row.coverage_department_id === 'SCE' && row.coverage_shift_code === 'DC'
+      && row.assignment_source === 'duty_ops');
+    assert.ok(primaryManagerRow, 'Hilda remains the single primary SCE Duty Ops Manager');
     const patrickSceReliefRow = managerRelievedSce.assignments.find(row =>
       row.staff_id === 'patrick' && row.date === managerReliefDate && row.shift_code === 'DC'
-      && row.coverage_department_id === 'SCE' && row.coverage_shift_code === 'DC');
+      && row.coverage_department_id === 'SCE' && row.coverage_shift_code === 'DC'
+      && row.assignment_source === 'relief');
     assert.ok(patrickSceReliefRow,
-      'Patrick’s approved same-desk SCE relief must pass the D1 trigger and reach the roster');
-    const managerDayCount = managerRelievedSce.assignments.filter(row =>
+      'Patrick appears as the second manager only through the approved shortage-relief record');
+    const managerDayRows = managerRelievedSce.assignments.filter(row =>
       row.date === managerReliefDate && row.coverage_department_id === 'SCE'
       && (row.coverage_shift_code || row.shift_code) === 'DC'
-      && !['O','L','PL','ML','SL'].includes(row.shift_code)).length;
-    assert.ok(managerDayCount >= 2, 'the second manager must fill the genuine SCE day shortage');
+      && !['O','L','PL','ML','SL'].includes(row.shift_code));
+    assert.equal(managerDayRows.length, 2,
+      'the SCE day shift has exactly one primary manager plus one approved reliever');
 
     const updatedDutyRotaResponse = await fetch(baseUrl + '/api/workforce/duty-rota?month=2026-12', {
       headers: { cookie: griffinCookie },
     });
     assert.equal(updatedDutyRotaResponse.status, 200);
     const updatedDutyRota = await updatedDutyRotaResponse.json();
-    const absentPrimary = updatedDutyRota.find(row => row.duty_date === managerReliefDate);
-    assert.equal(absentPrimary?.status, 'exception',
-      'Hilda’s primary rota row remains an explicit exception because she is on leave');
-    assert.equal(absentPrimary?.manager_staff_id, null,
-      'Patrick’s separate relief does not rewrite Hilda’s primary manager record');
+    const primaryDuty = updatedDutyRota.find(row => row.duty_date === managerReliefDate);
+    assert.equal(primaryDuty?.status, 'assigned');
+    assert.equal(primaryDuty?.manager_staff_id, 'hilda',
+      'Patrick’s relief does not replace Hilda’s primary manager assignment');
     for (const [schedule, departmentId] of [[initialSce, 'SCE'], [initialIsoc, 'ISOC']]) {
       for (const row of schedule.assignments.filter(item => item.role === 'duty_ops_manager' && item.shift_code !== 'O')) {
         assert.ok(rotaRows.some(duty => duty.manager_staff_id === row.staff_id
