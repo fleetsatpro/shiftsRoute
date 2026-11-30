@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS workforce_relief_assignments (
   reviewed_by TEXT REFERENCES staff(id),
   reviewed_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CHECK (display_code = shift_code OR display_code = 'FSA')
+  CHECK (display_code = shift_code OR display_code = 'FSA'),
+  CHECK (length(trim(reason)) >= 12)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_active_relief_staff_date
   ON workforce_relief_assignments(staff_id,duty_date)
@@ -527,28 +528,28 @@ CREATE TRIGGER IF NOT EXISTS trg_relief_requires_independent_reviewer_insert
 BEFORE INSERT ON workforce_relief_assignments
 WHEN NEW.status='approved'
 BEGIN
-  SELECT CASE WHEN NEW.reviewed_by IS NULL OR NEW.reviewed_by=NEW.requested_by
+  SELECT CASE WHEN NEW.reviewed_by IS NULL OR NEW.reviewed_by=NEW.requested_by OR NEW.reviewed_at IS NULL
     OR NOT EXISTS (
       SELECT 1 FROM staff reviewer
       JOIN role_permissions permission ON permission.role=reviewer.role
       WHERE reviewer.id=NEW.reviewed_by AND reviewer.active=1
         AND permission.permission='exceptions.approve'
     )
-    THEN RAISE(ABORT, 'Relief approval requires a different active reviewer with exceptions.approve') END;
+    THEN RAISE(ABORT, 'Relief approval requires a different active reviewer with exceptions.approve and an audit timestamp') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_relief_requires_independent_reviewer_update
 BEFORE UPDATE OF status,reviewed_by,requested_by ON workforce_relief_assignments
 WHEN NEW.status='approved'
 BEGIN
-  SELECT CASE WHEN NEW.reviewed_by IS NULL OR NEW.reviewed_by=NEW.requested_by
+  SELECT CASE WHEN NEW.reviewed_by IS NULL OR NEW.reviewed_by=NEW.requested_by OR NEW.reviewed_at IS NULL
     OR NOT EXISTS (
       SELECT 1 FROM staff reviewer
       JOIN role_permissions permission ON permission.role=reviewer.role
       WHERE reviewer.id=NEW.reviewed_by AND reviewer.active=1
         AND permission.permission='exceptions.approve'
     )
-    THEN RAISE(ABORT, 'Relief approval requires a different active reviewer with exceptions.approve') END;
+    THEN RAISE(ABORT, 'Relief approval requires a different active reviewer with exceptions.approve and an audit timestamp') END;
 END;
 
 -- Roster rows must represent approved source facts. This protects the D1
