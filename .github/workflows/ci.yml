@@ -318,3 +318,111 @@ jobs:
             printf '%s\n' "$response"
             printf '%s' "$response" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'
           done
+
+  origin-gate-release:
+    if: github.event_name == 'push'
+    needs: [verify, browser-e2e, worker-d1-integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: shiftsroute-origin-gate-release
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 5e24ad96b49005e1d1d841f0ec87b02a
+    steps:
+      - name: Authorize this exact origin bridge release commit
+        id: release-guard
+        shell: bash
+        env:
+          RELEASE_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_COMMIT_MESSAGE" in
+            "release(production): shiftsRoute origin gate 1"*)
+              echo "authorized=true" >> "$GITHUB_OUTPUT"
+              echo "Explicit public-origin bridge release guard passed."
+              ;;
+            *)
+              echo "authorized=false" >> "$GITHUB_OUTPUT"
+              echo "Not the designated origin-gate release commit; production deployment skipped."
+              ;;
+          esac
+
+      - name: Check out secured origin source
+        if: steps.release-guard.outputs.authorized == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        if: steps.release-guard.outputs.authorized == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install project tooling
+        if: steps.release-guard.outputs.authorized == 'true'
+        run: npm install --no-audit --no-fund
+
+      - name: Generate one-time private origin credential
+        if: steps.release-guard.outputs.authorized == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          openssl rand -hex 48 > "$RUNNER_TEMP/shiftsroute-origin-secret"
+          test "$(wc -c < "$RUNNER_TEMP/shiftsroute-origin-secret")" -ge 96
+
+      - name: Install secret on the production origin Worker
+        if: steps.release-guard.outputs.authorized == 'true'
+        run: |
+          set -euo pipefail
+          npx wrangler secret put SHIFTSROUTE_ORIGIN_SECRET --config wrangler.shiftsroutes.toml < "$RUNNER_TEMP/shiftsroute-origin-secret"
+
+      - name: Install matching secret on the Primary public router
+        if: steps.release-guard.outputs.authorized == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRIMARY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f045c058c56890d76c10f78f0edfe679
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx wrangler secret put SHIFTSROUTE_ORIGIN_SECRET --config wrangler.public-router.toml < "$RUNNER_TEMP/shiftsroute-origin-secret"
+
+      - name: Deploy authenticated origin Worker
+        if: steps.release-guard.outputs.authorized == 'true'
+        run: |
+          set -euo pipefail
+          npx wrangler deploy --config wrangler.shiftsroutes.toml --message "Secure workers.dev origin behind the public-host bridge"
+
+      - name: Deploy public-host bridge in Primary
+        if: steps.release-guard.outputs.authorized == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRIMARY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f045c058c56890d76c10f78f0edfe679
+        run: |
+          set -euo pipefail
+          npx wrangler deploy --config wrangler.public-router.toml --message "Authenticate ShiftsRoute upstream origin"
+
+      - name: Verify direct workers.dev access is denied
+        if: steps.release-guard.outputs.authorized == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --retry 6 --retry-delay 2 --retry-all-errors --max-time 20 \
+            -o origin-denied.txt -w '%{http_code}' \
+            -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' \
+            https://shiftsroutes.griphilgaming.workers.dev/api/health)"
+          test "$status" = "404"
+
+      - name: Smoke-test both public operational portals
+        if: steps.release-guard.outputs.authorized == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for origin in https://wsishifts.sonalit.com https://rocshift.sonalit.com; do
+            response="$(curl --fail --silent --show-error --retry 12 --retry-delay 2 --retry-all-errors \
+              -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' \
+              "${origin}/api/health")"
+            printf '%s\\n' "$response"
+            printf '%s' "$response" | grep -Eq '"ok'[[:space:]]*:[[:space:]]*true'
+          done
