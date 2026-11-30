@@ -1,4 +1,5 @@
 name: Controlled Production Release
+# This workflow is activated on the release guard commit after registration.
 
 on:
   push:
