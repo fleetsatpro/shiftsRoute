@@ -500,13 +500,13 @@ test('staggered SCE patterns provide one core day and one core night controller 
   }
 });
 
-test('complementary Duty Ops cycles roster exactly one manager every day', () => {
-  const hilda='DDDDOOOODDDDDOOOOO';
+test('36-day complementary Duty Ops cycles provide one primary manager per date and a safe relief window for each manager', () => {
+  const hilda='DDDDOOOODDDDDOOOOODDDDDOOOODDDDOOOOO';
   const hildaCycle=[...hilda].map(code=>code==='D'?'MD':'O');
   const patrickCycle=hildaCycle.map(code=>code==='MD'?'O':'MD');
-  assert.equal(hildaCycle.length,18);
-  assert.equal(patrickCycle.length,18);
-  for(let day=0;day<18;day++){
+  assert.equal(hildaCycle.length,36);
+  assert.equal(patrickCycle.length,36);
+  for(let day=0;day<36;day++){
     assert.equal(Number(hildaCycle[day]==='MD')+Number(patrickCycle[day]==='MD'),1);
   }
   const maxRun=cycle=>{
@@ -515,6 +515,19 @@ test('complementary Duty Ops cycles roster exactly one manager every day', () =>
     for(const code of extended){if(code===last)run++;else{run=1;last=code;}best=Math.max(best,run);}
     return best;
   };
+  const reliefWindows=cycle=>{
+    const dates=[];
+    for(let day=0;day<36;day++){
+      const priorFour=Array.from({length:4},(_,k)=>cycle[(day-k-1+36)%36]);
+      const nextFour=Array.from({length:4},(_,k)=>cycle[(day+k+1)%36]);
+      const dayAfterBlock=cycle[(day+5)%36];
+      if(cycle[day]==='O'&&priorFour.every(code=>code==='O')
+        &&nextFour.every(code=>code==='MD')&&dayAfterBlock==='O')dates.push(day+1);
+    }
+    return dates;
+  };
   assert.ok(maxRun(hildaCycle)<=5);
   assert.ok(maxRun(patrickCycle)<=5);
+  assert.deepEqual(reliefWindows(hildaCycle),[36]);
+  assert.deepEqual(reliefWindows(patrickCycle),[23]);
 });

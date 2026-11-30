@@ -27,7 +27,7 @@ Four core controllers are staggered on a 20-day cycle: 5 day shifts / 5 off / 5 
 
 ## Duty Ops Managers
 
-Hilda and Patrick are the two named Duty Ops Managers for this rota. Their work is day-shift only. The complementary 18-day patterns give Hilda `DDDDOOOODDDDDOOOOO` (`D` = primary manager day, `O` = off); Patrick has the complement. Each therefore works alternating four- and five-day blocks with four- and five-day recovery blocks, and exactly one is on primary manager duty each date.
+Hilda and Patrick are the two named Duty Ops Managers for this rota. Their work is day-shift only. The complementary 36-day patterns give Hilda `DDDDOOOODDDDDOOOOO` (`D` = primary manager day, `O` = off); Patrick has the complement. Each therefore works alternating four- and five-day blocks with four- and five-day recovery blocks, and exactly one is on primary manager duty each date.
 
 A second manager may appear on the same day shift only as an explicitly approved reliever. The relief process must establish:
 1. the other named manager is the primary manager for that date (or their primary assignment is marked uncovered because of leave / a qualification exception);
@@ -52,4 +52,4 @@ The Duty Ops rota is generated from effective-dated manager patterns, takes pend
 
 ## Rollout boundary
 
-Migration `0009_fatigue_aware_roster_rotation.sql` adds the full-day recovery setting, manager designations and staggered rotation patterns. It must pass worker, D1 integration, desktop and mobile browser checks before release. This proposed change does not itself authorize a production migration, publication of a new live schedule or a production deployment.
+Migration `0009_fatigue_aware_roster_rotation.sql` adds the full-day recovery setting, manager designations and initial staggered rotations. Migration `0010_manager_home_desk_relief.sql` supports approved same-desk SCE day relief by the off-duty named manager. Migration `0011_balanced_duty_ops_relief_cycle.sql` sets a complementary 36-day manager pattern with one eligible relief date per manager per cycle. It must pass worker, D1 integration, desktop and mobile browser checks before release. This proposed change does not itself authorize a production migration, publication of a new live schedule or a production deployment.
