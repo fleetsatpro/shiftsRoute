@@ -687,7 +687,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     // shift and make that date under-covered. Pending leave may be planned,
     // but cannot be approved until replacement coverage is published.
     const publishedDayAssignment = futureIsocRoster.assignments.find(row =>
-      row.shift_code === 'D' && row.date === '2027-02-03');
+      row.department_id === 'ISOC' && row.shift_code === 'D' && row.date === '2027-02-03');
     assert.ok(publishedDayAssignment, 'fixture needs a published ISOC day assignment');
     const rejectedApprovedLeave = await fetch(baseUrl + '/api/leave', {
       method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
