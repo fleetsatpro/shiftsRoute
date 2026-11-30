@@ -1,0 +1,13 @@
+name = "shiftsroute-public-router"
+main = "public-router/worker.js"
+account_id = "f045c058c56890d76c10f78f0edfe679"
+compatibility_date = "2026-11-30"
+workers_dev = false
+preview_urls = false
+
+# sonalit.com is owned by the Primary Cloudflare account. This bridge runs
+# there and forwards both public hostnames to the production Shifts Cflr Worker.
+routes = [
+  { pattern = "*wsishifts.sonalit.com/*", zone_name = "sonalit.com" },
+  { pattern = "*rocshift.sonalit.com/*", zone_name = "sonalit.com" },
+]
