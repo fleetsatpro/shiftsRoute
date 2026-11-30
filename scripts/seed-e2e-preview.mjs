@@ -36,6 +36,8 @@ const sql = [
   'DELETE FROM workforce_shift_exceptions;',
   'DELETE FROM workforce_relief_assignments;',
   'DELETE FROM workforce_staff_markers;',
+  'DELETE FROM duty_ops_rotation_patterns;',
+  'DELETE FROM workforce_rotation_patterns;',
   'DELETE FROM workforce_staff_designations;',
   'DELETE FROM duty_ops_assignments;',
   'DELETE FROM workforce_audit_events;',
