@@ -394,6 +394,7 @@ export default {
             "SELECT COUNT(*) AS covered FROM shift_assignments WHERE schedule_id=? AND date=? " +
             "AND ((coverage_department_id=? AND coverage_shift_code=?) OR (coverage_department_id IS NULL AND shift_code=?)) " +
             "AND shift_code NOT IN ('O','L','PL','ML','SL','T') " +
+            "AND EXISTS (SELECT 1 FROM staff s WHERE s.id=shift_assignments.staff_id AND s.active=1) " +
             "AND NOT EXISTS (SELECT 1 FROM leave_requests l WHERE l.staff_id=shift_assignments.staff_id " +
             "AND l.date=shift_assignments.date AND l.status='approved')"
           ).bind(baseline.id, duty_date, target_department_id, shift_code, shift_code).first();
