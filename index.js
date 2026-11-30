@@ -1544,7 +1544,7 @@ export default {
 
         const { results: leaveRows } = await env.DB.prepare(
           'SELECT staff_id, date, leave_type FROM leave_requests WHERE date LIKE ? AND staff_id IN (' +
-          staffRows.map(() => '?').join(',') + ") AND status = 'approved'"
+          staffRows.map(() => '?').join(',') + ") AND status IN ('pending','approved')"
         ).bind(month + '-%', ...staffRows.map(s => s.id)).all();
 
         const leaveByStaff = Object.create(null);
