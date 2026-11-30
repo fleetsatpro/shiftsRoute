@@ -96,6 +96,25 @@ BEGIN
 END;
 
 -- A published roster cannot be made under-covered by direct row edits.
+-- Published status can only be reached through an UPDATE, where the
+-- complete calendar month is checked. Direct INSERT of a published schedule
+-- would otherwise bypass that validation.
+CREATE TRIGGER trg_schedule_no_published_insert
+BEFORE INSERT ON schedules
+WHEN NEW.status='published'
+BEGIN
+  SELECT RAISE(ABORT, 'Create schedules as drafts and pass the minimum coverage gate before publishing');
+END;
+
+CREATE TRIGGER trg_published_shift_assignments_no_insert
+BEFORE INSERT ON shift_assignments
+WHEN EXISTS (
+  SELECT 1 FROM schedules sc WHERE sc.id=NEW.schedule_id AND sc.status='published'
+)
+BEGIN
+  SELECT RAISE(ABORT, 'Published schedules are immutable; generate a new draft version');
+END;
+
 CREATE TRIGGER trg_published_shift_assignments_no_update
 BEFORE UPDATE ON shift_assignments
 WHEN EXISTS (
