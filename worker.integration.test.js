@@ -563,7 +563,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(unassignedReliefOnlySchedule.status, 404,
       'a relief-only qualification alone must not unlock another desk’s roster view');
     const clintonDate = [...new Set(isocWithWayneRelief.assignments
-      .filter(row => row.department_id === 'ISOC' && row.shift_code === 'D' && row.date !== reliefDate)
+      .filter(row => row.department_id === 'ISOC' && row.shift_code === 'D' && row.date !== wayneReliefDate)
       .map(row => row.date))][0];
     assert.ok(clintonDate, 'fixture needs a second ISOC day shift');
     const absentClintonDateWorker = isocWithWayneRelief.assignments.find(row =>
