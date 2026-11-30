@@ -615,6 +615,98 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.ok(qualificationRows.some(row => row.staff_id === newHireData.id && row.department_id === 'SCE' && row.relief_only === 0));
     assert.ok(qualificationRows.some(row => row.staff_id === newHireData.id && row.department_id === 'ISOC' && row.relief_only === 1));
 
+    // Non-negotiable coverage floors: generate and publish a complete future
+    // roster, then prove the API and D1 independently reject an under-filled one.
+    const generateForMonth = async (month, department_id) => {
+      const response = await fetch(baseUrl + '/api/schedules/generate', {
+        method: 'POST', headers: { cookie: griffinCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ month, department_id }),
+      });
+      assert.equal(response.status, 201, await response.clone().text());
+      return response.json();
+    };
+    const futureIsoc = await generateForMonth('2027-02', 'ISOC');
+    assert.deepEqual(futureIsoc.coverage_shortfalls, [],
+      'ISOC must have at least 3 day and 3 night independent staff on every date');
+    const futureIsocSchedule = await fetch(baseUrl + '/api/schedules/' + futureIsoc.schedule_id, {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(futureIsocSchedule.status, 200);
+    const futureIsocRoster = await futureIsocSchedule.json();
+    const futureIsocPublish = await fetch(baseUrl + '/api/schedules/' + futureIsoc.schedule_id + '/publish', {
+      method: 'POST', headers: { cookie: griffinCookie },
+    });
+    assert.equal(futureIsocPublish.status, 200, await futureIsocPublish.clone().text());
+
+    const futureSce = await generateForMonth('2027-02', 'SCE');
+    assert.deepEqual(futureSce.coverage_shortfalls, [],
+      'SCE must have at least 2 day and 1 night independent staff on every date');
+    const futureScePublish = await fetch(baseUrl + '/api/schedules/' + futureSce.schedule_id + '/publish', {
+      method: 'POST', headers: { cookie: griffinCookie },
+    });
+    assert.equal(futureScePublish.status, 200, await futureScePublish.clone().text());
+
+    // Remove one generated SCE day assignment from a separate draft. Publishing
+    // must fail with a precise date/shift deficit, and raw D1 cannot bypass it.
+    const underfilledSce = await generateForMonth('2027-03', 'SCE');
+    assert.deepEqual(underfilledSce.coverage_shortfalls, []);
+    wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE shift_assignments SET shift_code='O' WHERE id=(" +
+      "SELECT id FROM shift_assignments WHERE schedule_id='" + underfilledSce.schedule_id + "' " +
+      "AND date='2027-03-01' AND shift_code='DC' AND assignment_source='generated' LIMIT 1);"
+    ], persistDir);
+    const blockedPublish = await fetch(baseUrl + '/api/schedules/' + underfilledSce.schedule_id + '/publish', {
+      method: 'POST', headers: { cookie: griffinCookie },
+    });
+    assert.equal(blockedPublish.status, 409, await blockedPublish.clone().text());
+    const blockedPayload = await blockedPublish.json();
+    assert.ok(blockedPayload.coverage_shortfalls.some(item =>
+      item.date === '2027-03-01' && item.shift_type === 'day' && item.covered === 1 && item.minimum === 2));
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE schedules SET status='published' WHERE id='" + underfilledSce.schedule_id + "';"
+    ], persistDir), /minimum staffing coverage is not met/i);
+
+    // Floors are immutable at the database boundary, not just in the UI/API.
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE departments SET day_min=2 WHERE id='ISOC';"
+    ], persistDir), /minimum staffing floors cannot be lowered/i);
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE departments SET night_min=0 WHERE id='SCE';"
+    ], persistDir), /minimum staffing floors cannot be lowered/i);
+
+    // Approved leave cannot silently remove a controller from a published
+    // shift and make that date under-covered. Pending leave may be planned,
+    // but cannot be approved until replacement coverage is published.
+    const publishedDayAssignment = futureIsocRoster.assignments.find(row =>
+      row.shift_code === 'D' && row.date === '2027-02-03');
+    assert.ok(publishedDayAssignment, 'fixture needs a published ISOC day assignment');
+    const rejectedApprovedLeave = await fetch(baseUrl + '/api/leave', {
+      method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: publishedDayAssignment.staff_id,
+        date: publishedDayAssignment.date,
+        status: 'approved',
+        leave_type: 'SL',
+      }),
+    });
+    assert.equal(rejectedApprovedLeave.status, 409, await rejectedApprovedLeave.clone().text());
+    assert.match((await rejectedApprovedLeave.json()).error, /published shift below/i);
+
+    const plannedLeave = await fetch(baseUrl + '/api/leave', {
+      method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: publishedDayAssignment.staff_id,
+        date: publishedDayAssignment.date,
+        status: 'pending',
+        leave_type: 'SL',
+      }),
+    });
+    assert.equal(plannedLeave.status, 201, await plannedLeave.clone().text());
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE leave_requests SET status='approved' WHERE staff_id='" + publishedDayAssignment.staff_id +
+      "' AND date='" + publishedDayAssignment.date + "';"
+    ], persistDir), /published shift below its mandatory staffing minimum/i);
+
   } finally {
     if (worker) {
       // Wrangler's npx shim launches workerd/esbuild descendants. Kill the
