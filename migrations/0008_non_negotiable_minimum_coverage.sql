@@ -102,7 +102,7 @@ END;
 CREATE TRIGGER trg_schedule_no_published_insert
 BEFORE INSERT ON schedules
 WHEN NEW.status='published'
-  AND EXISTS (SELECT 1 FROM departments dep WHERE dep.id=NEW.department_id AND dep.operational_team=1)
+  AND NEW.department_id IN ('ISOC','SCE')
 BEGIN
   SELECT RAISE(ABORT, 'Create schedules as drafts and pass the minimum coverage gate before publishing');
 END;
@@ -111,7 +111,7 @@ CREATE TRIGGER trg_published_shift_assignments_no_insert
 BEFORE INSERT ON shift_assignments
 WHEN EXISTS (
   SELECT 1 FROM schedules sc
-  JOIN departments dep ON dep.id=sc.department_id AND dep.operational_team=1
+  JOIN departments dep ON dep.id=sc.department_id AND dep.id IN ('ISOC','SCE')
   WHERE sc.id=NEW.schedule_id AND sc.status='published'
 )
 BEGIN
