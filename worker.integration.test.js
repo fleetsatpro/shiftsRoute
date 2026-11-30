@@ -706,6 +706,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       "UPDATE leave_requests SET status='approved' WHERE staff_id='" + publishedDayAssignment.staff_id +
       "' AND date='" + publishedDayAssignment.date + "';"
     ], persistDir), /published shift below its mandatory staffing minimum/i);
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE staff SET active=0 WHERE id='" + publishedDayAssignment.staff_id + "';"
+    ], persistDir), /Deactivation would reduce a published shift below its mandatory staffing minimum/i);
 
   } finally {
     if (worker) {
