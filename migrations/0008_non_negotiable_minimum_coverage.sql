@@ -110,7 +110,9 @@ END;
 CREATE TRIGGER trg_published_shift_assignments_no_insert
 BEFORE INSERT ON shift_assignments
 WHEN EXISTS (
-  SELECT 1 FROM schedules sc WHERE sc.id=NEW.schedule_id AND sc.status='published'
+  SELECT 1 FROM schedules sc
+  JOIN departments dep ON dep.id=sc.department_id AND dep.operational_team=1
+  WHERE sc.id=NEW.schedule_id AND sc.status='published'
 )
 BEGIN
   SELECT RAISE(ABORT, 'Published schedules are immutable; generate a new draft version');
@@ -120,6 +122,7 @@ CREATE TRIGGER trg_published_shift_assignments_no_update
 BEFORE UPDATE ON shift_assignments
 WHEN EXISTS (
   SELECT 1 FROM schedules sc
+  JOIN departments dep ON dep.id=sc.department_id AND dep.operational_team=1
   WHERE sc.id IN (OLD.schedule_id,NEW.schedule_id) AND sc.status='published'
 )
 BEGIN
@@ -129,7 +132,9 @@ END;
 CREATE TRIGGER trg_published_shift_assignments_no_delete
 BEFORE DELETE ON shift_assignments
 WHEN EXISTS (
-  SELECT 1 FROM schedules sc WHERE sc.id=OLD.schedule_id AND sc.status='published'
+  SELECT 1 FROM schedules sc
+  JOIN departments dep ON dep.id=sc.department_id AND dep.operational_team=1
+  WHERE sc.id=OLD.schedule_id AND sc.status='published'
 )
 BEGIN
   SELECT RAISE(ABORT, 'Published schedules are immutable; generate a new draft version');
