@@ -354,6 +354,14 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       body: JSON.stringify({ status: 'approved' }),
     });
     assert.equal(approval.status, 200, await approval.clone().text());
+    // Direct D1 updates must not retarget an active relief reservation to a
+    // shift the receiving desk does not operate or to a month with no baseline.
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE workforce_relief_assignments SET shift_code='DC',display_code='DC' WHERE id='" + requested.id + "';"
+    ], persistDir), /Relief shift code does not belong to the receiving desk/i);
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE workforce_relief_assignments SET duty_date='2027-01-01' WHERE id='" + requested.id + "';"
+    ], persistDir), /Generate the receiving desk roster before requesting relief/i);
 
     const isocWithGriffinRelief = await generateDepartment('ISOC');
     const sceWithGriffinRelief = await generateDepartment('SCE');
