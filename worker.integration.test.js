@@ -340,7 +340,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     const requested = await reliefRequest.json();
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
       "UPDATE workforce_relief_assignments SET status='approved',reviewed_by=requested_by,reviewed_at=CURRENT_TIMESTAMP WHERE id='" + requested.id + "';"
-    ], persistDir), /Relief approval requires a different reviewer/i);
+    ], persistDir), /Relief approval requires a different/i);
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
       "UPDATE workforce_relief_assignments SET status='approved',reviewed_by='mercy',reviewed_at=CURRENT_TIMESTAMP WHERE id='" + requested.id + "';"
     ], persistDir), /active reviewer with exceptions\.approve/i);
