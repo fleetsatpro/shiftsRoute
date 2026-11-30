@@ -385,27 +385,24 @@ jobs:
           openssl rand -hex 48 > "$RUNNER_TEMP/shiftsroute-origin-secret"
           test "$(wc -c < "$RUNNER_TEMP/shiftsroute-origin-secret")" -ge 96
 
-      - name: Install secret on the production origin Worker
+      - name: Prepare protected deployment secret file
         if: steps.release-guard.outputs.authorized == 'true'
+        shell: bash
         run: |
           set -euo pipefail
-          npx wrangler secret put SHIFTSROUTE_ORIGIN_SECRET --config wrangler.shiftsroutes.toml < "$RUNNER_TEMP/shiftsroute-origin-secret"
-
-      - name: Install matching secret on the Primary public router
-        if: steps.release-guard.outputs.authorized == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRIMARY_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: f045c058c56890d76c10f78f0edfe679
-        run: |
-          set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN"
-          npx wrangler secret put SHIFTSROUTE_ORIGIN_SECRET --config wrangler.public-router.toml < "$RUNNER_TEMP/shiftsroute-origin-secret"
+          umask 077
+          {
+            printf 'SHIFTSROUTE_ORIGIN_SECRET='
+            cat "$RUNNER_TEMP/shiftsroute-origin-secret"
+            printf '\\n'
+          } > "$RUNNER_TEMP/shiftsroute-secrets.env"
+          test -s "$RUNNER_TEMP/shiftsroute-secrets.env"
 
       - name: Deploy authenticated origin Worker
         if: steps.release-guard.outputs.authorized == 'true'
         run: |
           set -euo pipefail
-          npx wrangler deploy --config wrangler.shiftsroutes.toml --message "Secure workers.dev origin behind the public-host bridge"
+          npx wrangler deploy --config wrangler.shiftsroutes.toml --secrets-file "$RUNNER_TEMP/shiftsroute-secrets.env" --message "Secure workers.dev origin behind the public-host bridge"
 
       - name: Deploy public-host bridge in Primary
         if: steps.release-guard.outputs.authorized == 'true'
@@ -414,7 +411,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: f045c058c56890d76c10f78f0edfe679
         run: |
           set -euo pipefail
-          npx wrangler deploy --config wrangler.public-router.toml --message "Authenticate ShiftsRoute upstream origin"
+          npx wrangler deploy --config wrangler.public-router.toml --secrets-file "$RUNNER_TEMP/shiftsroute-secrets.env" --message "Authenticate ShiftsRoute upstream origin"
 
       - name: Verify direct workers.dev access is denied
         if: steps.release-guard.outputs.authorized == 'true'
