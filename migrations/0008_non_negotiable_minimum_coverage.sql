@@ -367,3 +367,61 @@ BEGIN
     )
     THEN RAISE(ABORT, 'No uncovered minimum remains for this relief approval') END;
 END;
+
+
+-- Deactivating a person must not remove the last required controller from a
+-- published day/night shift. HR must arrange relief and publish a replacement
+-- roster before ending an assigned controller's active status.
+CREATE TRIGGER trg_staff_deactivation_published_minimum
+BEFORE UPDATE OF active ON staff
+WHEN OLD.active=1 AND NEW.active=0
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1
+    FROM shift_assignments subject
+    JOIN schedules sc ON sc.id=subject.schedule_id
+    JOIN departments dep ON dep.id=sc.department_id AND dep.operational_team=1
+    WHERE subject.staff_id=OLD.id
+      AND sc.status='published'
+      AND sc.id=(
+        SELECT latest.id FROM schedules latest
+        WHERE latest.month=sc.month AND latest.department_id=sc.department_id
+          AND latest.status='published'
+        ORDER BY latest.generated_at DESC LIMIT 1
+      )
+      AND COALESCE(subject.coverage_department_id,sc.department_id)=sc.department_id
+      AND subject.shift_code NOT IN ('O','L','PL','ML','SL','T')
+      AND (
+        (COALESCE(subject.coverage_shift_code,subject.shift_code)=dep.day_code
+          AND (SELECT COUNT(DISTINCT sa.staff_id)
+               FROM shift_assignments sa
+               JOIN staff st ON st.id=sa.staff_id AND st.active=1
+               WHERE sa.schedule_id=sc.id AND sa.date=subject.date
+                 AND sa.staff_id<>OLD.id
+                 AND COALESCE(sa.coverage_department_id,sc.department_id)=sc.department_id
+                 AND COALESCE(sa.coverage_shift_code,sa.shift_code)=dep.day_code
+                 AND sa.shift_code NOT IN ('O','L','PL','ML','SL','T')
+                 AND NOT EXISTS (
+                   SELECT 1 FROM leave_requests lr
+                   WHERE lr.staff_id=sa.staff_id AND lr.date=sa.date AND lr.status='approved'
+                 )
+          ) < dep.day_min)
+        OR
+        (COALESCE(subject.coverage_shift_code,subject.shift_code)=dep.night_code
+          AND (SELECT COUNT(DISTINCT sa.staff_id)
+               FROM shift_assignments sa
+               JOIN staff st ON st.id=sa.staff_id AND st.active=1
+               WHERE sa.schedule_id=sc.id AND sa.date=subject.date
+                 AND sa.staff_id<>OLD.id
+                 AND COALESCE(sa.coverage_department_id,sc.department_id)=sc.department_id
+                 AND COALESCE(sa.coverage_shift_code,sa.shift_code)=dep.night_code
+                 AND sa.shift_code NOT IN ('O','L','PL','ML','SL','T')
+                 AND NOT EXISTS (
+                   SELECT 1 FROM leave_requests lr
+                   WHERE lr.staff_id=sa.staff_id AND lr.date=sa.date AND lr.status='approved'
+                 )
+          ) < dep.night_min)
+      )
+  )
+  THEN RAISE(ABORT, 'Deactivation would reduce a published shift below its mandatory staffing minimum') END;
+END;
