@@ -69,6 +69,7 @@ test('the ordered D1 migration chain is present and contiguous', () => {
     '0007_reference_roster_relief.sql',
     '0008_non_negotiable_minimum_coverage.sql',
     '0009_fatigue_aware_roster_rotation.sql',
+    '0010_manager_home_desk_relief.sql',
   ]);
 });
 
