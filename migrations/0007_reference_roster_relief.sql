@@ -528,7 +528,13 @@ BEFORE INSERT ON workforce_relief_assignments
 WHEN NEW.status='approved'
 BEGIN
   SELECT CASE WHEN NEW.reviewed_by IS NULL OR NEW.reviewed_by=NEW.requested_by
-    THEN RAISE(ABORT, 'Relief approval requires a different reviewer') END;
+    OR NOT EXISTS (
+      SELECT 1 FROM staff reviewer
+      JOIN role_permissions permission ON permission.role=reviewer.role
+      WHERE reviewer.id=NEW.reviewed_by AND reviewer.active=1
+        AND permission.permission='exceptions.approve'
+    )
+    THEN RAISE(ABORT, 'Relief approval requires a different active reviewer with exceptions.approve') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_relief_requires_independent_reviewer_update
@@ -536,7 +542,13 @@ BEFORE UPDATE OF status,reviewed_by,requested_by ON workforce_relief_assignments
 WHEN NEW.status='approved'
 BEGIN
   SELECT CASE WHEN NEW.reviewed_by IS NULL OR NEW.reviewed_by=NEW.requested_by
-    THEN RAISE(ABORT, 'Relief approval requires a different reviewer') END;
+    OR NOT EXISTS (
+      SELECT 1 FROM staff reviewer
+      JOIN role_permissions permission ON permission.role=reviewer.role
+      WHERE reviewer.id=NEW.reviewed_by AND reviewer.active=1
+        AND permission.permission='exceptions.approve'
+    )
+    THEN RAISE(ABORT, 'Relief approval requires a different active reviewer with exceptions.approve') END;
 END;
 
 -- Roster rows must represent approved source facts. This protects the D1
