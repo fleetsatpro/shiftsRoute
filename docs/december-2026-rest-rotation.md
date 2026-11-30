@@ -56,3 +56,6 @@ Migration `0009_fatigue_aware_roster_rotation.sql` adds the full-day recovery se
 
 
 Migration `0012_relief_shortage_leave_accounting.sql` aligns database capacity guards with leave-aware shortage calculations, so an absent worker's roster row cannot falsely satisfy a staffing minimum. Migration `0013_normalize_sce_rotation_codes.sql` corrects the SCE cycles to use its desk-native `DC`/`NC` shift codes rather than ISOC's `D`/`N`.
+
+
+Migration `0014_patrick_isoc_day_relief_qualification.sql` adds Patrick's day-only, relief-only ISOC qualification so the Hilda/Patrick manager pair can cover a verified day shortage on either desk without entering the normal controller pool.

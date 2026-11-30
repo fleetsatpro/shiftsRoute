@@ -73,6 +73,7 @@ test('the ordered D1 migration chain is present and contiguous', () => {
     '0011_balanced_duty_ops_relief_cycle.sql',
     '0012_relief_shortage_leave_accounting.sql',
     '0013_normalize_sce_rotation_codes.sql',
+    '0014_patrick_isoc_day_relief_qualification.sql',
   ]);
 });
 

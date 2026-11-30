@@ -301,6 +301,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'benson' && q.department_id === 'SCE' && q.relief_only === 1));
     assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'joan' && q.department_id === 'SCE' && q.relief_only === 1));
     assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'wayne' && q.department_id === 'SCE' && q.relief_only === 1));
+    assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'patrick' && q.department_id === 'ISOC'
+      && q.can_day === 1 && q.can_night === 0 && q.relief_only === 1),
+    'Patrick may cover a verified ISOC day shortage only as approved relief');
     assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'mercy-dorice' && q.department_id === 'SCE' && q.relief_only === 1));
     const clintonQualification = overviewPayload.qualifications.filter(q => q.staff_id === 'clinton-juma');
     assert.deepEqual(new Set(clintonQualification.map(q => q.department_id)), new Set(['ISOC','SCE']));
