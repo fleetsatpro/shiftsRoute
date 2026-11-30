@@ -71,6 +71,7 @@ test('the ordered D1 migration chain is present and contiguous', () => {
     '0009_fatigue_aware_roster_rotation.sql',
     '0010_manager_home_desk_relief.sql',
     '0011_balanced_duty_ops_relief_cycle.sql',
+    '0012_relief_shortage_leave_accounting.sql',
   ]);
 });
 
