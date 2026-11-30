@@ -68,3 +68,6 @@ Migration `0016_rephase_sce_for_recovery_safe_relief.sql` rephases the four SCE 
 
 
 Migration `0017_relief_target_shift_code_integrity.sql` enforces each receiving desk's day/night shift codes at the D1 insert and update boundaries, mirroring Worker validation and preventing direct SQL from changing SCE `DC`/`NC` relief into ISOC `D`/`N` codes.
+
+
+Migration `0018_relief_update_requires_receiving_roster.sql` prevents pending or approved relief records from being moved to a date/desk without an already-generated receiving roster for that month, matching the insert-time and Worker safeguards.
