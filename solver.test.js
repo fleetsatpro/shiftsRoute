@@ -503,15 +503,19 @@ test('staggered ISOC pattern guarantees three days and three nights throughout i
   }
 });
 
-test('staggered SCE patterns use desk-native DC/NC codes and provide one core day and one core night controller daily', () => {
+test('rephased SCE cycles use desk-native codes, preserve 1DC/1NC daily and put Chebet on the final day of her 23 December block', () => {
   const base='DDDDDOOOOONNNNNOOOOO';
-  const cycles=[0,5,10,15].map(phase=>Array.from({length:base.length},(_,i)=>base[(i-phase+base.length)%base.length]));
+  const phases=[18,3,8,13];
+  const cycles=phases.map(phase=>Array.from({length:base.length},(_,i)=>base[(i-phase+base.length)%base.length]));
   for(let day=0;day<20;day++){
     const codes=cycles.map(cycle=>cycle[day]==='D'?'DC':cycle[day]==='N'?'NC':'O');
     assert.equal(codes.filter(code=>code==='DC').length,1);
     assert.equal(codes.filter(code=>code==='NC').length,1);
     assert.ok(codes.every(code=>['DC','NC','O'].includes(code)));
   }
+  assert.equal(cycles[0][2], 'D', 'Chebet is rostered DC on 23 December');
+  assert.deepEqual(cycles[0].slice(3,8), ['O','O','O','O','O'],
+    'Chebet receives five full recovery days after 23 December');
 });
 
 test('36-day complementary Duty Ops cycles provide one primary manager per date and a safe relief window for each manager', () => {

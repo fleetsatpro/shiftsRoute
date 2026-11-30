@@ -62,3 +62,6 @@ Migration `0014_patrick_isoc_day_relief_qualification.sql` adds Patrick's day-on
 
 
 Migration `0015_duty_ops_coverage_metadata_guard.sql` allows primary Duty Ops cover to persist its receiving desk and shift metadata while retaining a separate exact-match check against the named manager's Duty Ops rota assignment.
+
+
+Migration `0016_rephase_sce_for_recovery_safe_relief.sql` rephases the four SCE controller rotations together, preserving exactly one core `DC` and one core `NC` each day while making Chebet's 23 December assignment the final day of a work block followed by five full days off. This lets the 23 December second-manager relief scenario be tested without a work-block interruption.
