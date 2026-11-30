@@ -396,7 +396,7 @@ export default {
             "AND shift_code NOT IN ('O','L','PL','ML','SL','T') " +
             "AND EXISTS (SELECT 1 FROM staff s WHERE s.id=shift_assignments.staff_id AND s.active=1) " +
             "AND NOT EXISTS (SELECT 1 FROM leave_requests l WHERE l.staff_id=shift_assignments.staff_id " +
-            "AND l.date=shift_assignments.date AND l.status='approved')"
+            "AND l.date=shift_assignments.date AND l.status IN ('pending','approved'))"
           ).bind(baseline.id, duty_date, target_department_id, shift_code, shift_code).first();
           const scheduled = Number(count?.covered || 0);
           const planned = await env.DB.prepare(
@@ -1228,8 +1228,10 @@ export default {
           ).bind(id, body.staff_id, body.date, body.status || 'approved', leaveType).run();
         } catch (error) {
           const message = String(error?.message || error);
-          if (/unique|conflict|relief|training/i.test(message)) {
-            return json({ error: 'Leave conflicts with a pending or approved relief deployment or trainee assignment. Resolve the existing record first.' }, { status: 409 });
+          if (/unique|conflict|relief|training|coverage|minimum|staffing/i.test(message)) {
+            return json({ error: /coverage|minimum|staffing/i.test(message)
+              ? 'Leave cannot be approved because it would take a published shift below the mandatory staffing minimum. Arrange and publish approved relief coverage first.'
+              : 'Leave conflicts with a pending or approved relief deployment or trainee assignment. Resolve the existing record first.' }, { status: 409 });
           }
           throw error;
         }
@@ -1564,7 +1566,7 @@ export default {
         const priorFinalState = await getPriorFinalState(env.DB, month, department_id, staffRows, dept);
         const preassignedAssignments = Object.fromEntries(dutyAssignments.map(row => [row.duty_date, row.manager_staff_id]));
 
-        const { assignments, assignmentMeta, warnings, totals, fixedConflicts } = generateSchedule({
+        const { assignments, assignmentMeta, warnings, totals, fixedConflicts, coverageShortfalls } = generateSchedule({
           month, department: dept, staff: staffRows, leaveByStaff, priorFinalState, preassignedAssignments, fixedAssignments,
         });
         if (fixedConflicts.length) {
@@ -1601,7 +1603,10 @@ export default {
         }
         await env.DB.batch(inserts);
 
-        return json({ schedule_id: scheduleId, month, department_id, assignments, assignmentMeta, totals, warnings }, { status: 201 });
+        return json({
+          schedule_id: scheduleId, month, department_id, assignments, assignmentMeta, totals,
+          warnings, coverage_shortfalls: coverageShortfalls,
+        }, { status: 201 });
       }
 
       if (pathname === '/api/workforce/my-roster' && request.method === 'GET') {
@@ -1985,9 +1990,64 @@ export default {
         const denied = requireAdmin();
         if (denied) return denied;
         const id = publishMatch[1];
-        const schedule = await env.DB.prepare('SELECT id, status FROM schedules WHERE id = ?').bind(id).first();
+        const schedule = await env.DB.prepare(
+          'SELECT id, status, month, department_id FROM schedules WHERE id = ?'
+        ).bind(id).first();
         if (!schedule) return json({ error: 'Schedule not found' }, { status: 404 });
         if (schedule.status === 'published') return json({ error: 'Schedule is already published' }, { status: 409 });
+
+        const [department, coverageRows] = await Promise.all([
+          env.DB.prepare(
+            'SELECT id, day_min, night_min, day_code, night_code, operational_team FROM departments WHERE id=?'
+          ).bind(schedule.department_id).first(),
+          env.DB.prepare(
+            "SELECT sa.date,sa.staff_id,sa.shift_code,sa.coverage_department_id,sa.coverage_shift_code,st.active," +
+            "CASE WHEN EXISTS (SELECT 1 FROM leave_requests l WHERE l.staff_id=sa.staff_id " +
+            "AND l.date=sa.date AND l.status='approved') THEN 1 ELSE 0 END AS on_approved_leave " +
+            "FROM shift_assignments sa JOIN staff st ON st.id=sa.staff_id WHERE sa.schedule_id=?"
+          ).bind(id).all(),
+        ]);
+        const coverageShortfalls = [];
+        if (department?.operational_team === 1) {
+          const byDate = new Map();
+          for (const row of coverageRows.results || []) {
+            if (row.active !== 1 || row.on_approved_leave === 1
+              || ['O','L','PL','ML','SL','T'].includes(row.shift_code)) continue;
+            const targetDepartment = row.coverage_department_id || schedule.department_id;
+            if (targetDepartment !== schedule.department_id) continue;
+            const coveredCode = row.coverage_shift_code || row.shift_code;
+            if (!byDate.has(row.date)) byDate.set(row.date, { day: 0, night: 0 });
+            const counts = byDate.get(row.date);
+            if (coveredCode === department.day_code) counts.day++;
+            if (coveredCode === department.night_code) counts.night++;
+          }
+          const numberOfDays = daysInMonth(schedule.month);
+          for (let day = 1; day <= numberOfDays; day++) {
+            const date = dateStr(schedule.month, day);
+            const counts = byDate.get(date) || { day: 0, night: 0 };
+            if (counts.day < department.day_min) {
+              coverageShortfalls.push({
+                date, shift_type: 'day', shift_code: department.day_code,
+                covered: counts.day, minimum: department.day_min,
+                shortfall: department.day_min - counts.day,
+              });
+            }
+            if (counts.night < department.night_min) {
+              coverageShortfalls.push({
+                date, shift_type: 'night', shift_code: department.night_code,
+                covered: counts.night, minimum: department.night_min,
+                shortfall: department.night_min - counts.night,
+              });
+            }
+          }
+        }
+        if (coverageShortfalls.length) {
+          return json({
+            error: 'Publishing is blocked: every day and night shift must meet the desk minimum on every calendar day. Fill each listed shortage and regenerate the draft.',
+            coverage_shortfalls: coverageShortfalls,
+          }, { status: 409 });
+        }
+
         const result = await env.DB.prepare("UPDATE schedules SET status = 'published' WHERE id = ? AND status = 'draft'").bind(id).run();
         if (!result.meta?.changes) return json({ error: 'Schedule state changed; reload and retry' }, { status: 409 });
         return json({ published: true });
