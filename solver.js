@@ -115,7 +115,12 @@ export function generateSchedule({
     if (fixed) return fixed;
     const preassigned = preassignedAssignments?.[date];
     const preassignedId = typeof preassigned === 'string' ? preassigned : preassigned?.staff_id;
-    if (preassignedId === staffId) return { shift_code: dayCode, assignment_source: 'duty_ops' };
+    if (preassignedId === staffId) return {
+      shift_code: dayCode,
+      coverage_department_id: department.id,
+      coverage_shift_code: dayCode,
+      assignment_source: 'duty_ops',
+    };
     return null;
   }
   function plannedLockedCode(staffId, day) {
@@ -319,7 +324,12 @@ export function generateSchedule({
       warnings.push(department.id + ' ' + date + ': Duty Ops preassignment for ' + (person.name || personId) + ' conflicts with another fixed assignment');
       continue;
     }
-    applyFixed(person, date, { shift_code: dayCode, assignment_source: 'duty_ops' }, 'Duty Ops preassignment');
+    applyFixed(person, date, {
+      shift_code: dayCode,
+      coverage_department_id: department.id,
+      coverage_shift_code: dayCode,
+      assignment_source: 'duty_ops',
+    }, 'Duty Ops preassignment');
   }
 
   function coverageCount(day, shiftCode) {

@@ -413,6 +413,19 @@ test('future locked assignments constrain earlier fixed assignments regardless o
   assert.equal(result.fixedConflicts[0].date, '2026-12-01');
 });
 
+test('Duty Ops preassignments carry explicit receiving-desk coverage metadata', () => {
+  const result = generateSchedule({
+    month: '2026-12',
+    department: { ...dept, id: 'SCE', day_code: 'DC', night_code: 'NC', day_min: 0, day_max: 0, night_min: 0, night_max: 0 },
+    staff: [{ id: 'manager', role: 'duty_ops_manager', can_day: 1, can_night: 0, relief_only: 1 }],
+    preassignedAssignments: { '2026-12-01': 'manager' },
+  });
+  assert.equal(result.assignments.manager['2026-12-01'], 'DC');
+  assert.equal(result.assignmentMeta.manager['2026-12-01'].coverage_department_id, 'SCE');
+  assert.equal(result.assignmentMeta.manager['2026-12-01'].coverage_shift_code, 'DC');
+  assert.equal(result.assignmentMeta.manager['2026-12-01'].assignment_source, 'duty_ops');
+});
+
 test('four full recovery days are required between work blocks', () => {
   const staff = [{ id: 'alpha', can_day: 1, can_night: 1, min_recovery_days: 4, max_consecutive_days: 5 }];
   const department = { ...dept, day_min: 0, day_max: 0, night_min: 0, night_max: 0 };
