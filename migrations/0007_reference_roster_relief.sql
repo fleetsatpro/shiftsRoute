@@ -761,6 +761,7 @@ BEGIN
         AND r.duty_date = NEW.duty_date
         AND r.shift_code = NEW.shift_code
         AND r.status IN ('pending','approved')
+        AND EXISTS (SELECT 1 FROM staff s WHERE s.id=r.staff_id AND s.active=1)
         AND NOT EXISTS (
           SELECT 1 FROM shift_assignments sa
           WHERE sa.schedule_id = (
@@ -829,6 +830,7 @@ BEGIN
         AND r.duty_date = NEW.duty_date
         AND r.shift_code = NEW.shift_code
         AND r.status IN ('pending','approved')
+        AND EXISTS (SELECT 1 FROM staff s WHERE s.id=r.staff_id AND s.active=1)
         AND NOT EXISTS (
           SELECT 1 FROM shift_assignments sa
           WHERE sa.schedule_id = (
