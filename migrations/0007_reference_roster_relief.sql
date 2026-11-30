@@ -346,6 +346,15 @@ BEFORE INSERT ON workforce_relief_assignments
 WHEN NEW.status IN ('pending','approved')
 BEGIN
   SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM workforce_staff_designations d
+    WHERE d.staff_id=NEW.staff_id AND d.designation='Field Supervisor' AND d.relief_capable=1
+  ) AND NEW.display_code<>'FSA'
+    THEN RAISE(ABORT, 'Field Supervisor deployments must use the FSA display code') END;
+  SELECT CASE WHEN NEW.display_code='FSA' AND NOT EXISTS (
+    SELECT 1 FROM workforce_staff_designations d
+    WHERE d.staff_id=NEW.staff_id AND d.designation='Field Supervisor' AND d.relief_capable=1
+  ) THEN RAISE(ABORT, 'FSA display is restricted to an authorised Field Supervisor') END;
+  SELECT CASE WHEN EXISTS (
     SELECT 1 FROM leave_requests l
     WHERE l.staff_id=NEW.staff_id AND l.date=NEW.duty_date
       AND l.status IN ('pending','approved')
@@ -373,9 +382,18 @@ BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_relief_no_leave_or_training_update
-BEFORE UPDATE OF staff_id,duty_date,status,target_department_id,shift_code ON workforce_relief_assignments
+BEFORE UPDATE OF staff_id,duty_date,status,target_department_id,shift_code,display_code ON workforce_relief_assignments
 WHEN NEW.status IN ('pending','approved')
 BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM workforce_staff_designations d
+    WHERE d.staff_id=NEW.staff_id AND d.designation='Field Supervisor' AND d.relief_capable=1
+  ) AND NEW.display_code<>'FSA'
+    THEN RAISE(ABORT, 'Field Supervisor deployments must use the FSA display code') END;
+  SELECT CASE WHEN NEW.display_code='FSA' AND NOT EXISTS (
+    SELECT 1 FROM workforce_staff_designations d
+    WHERE d.staff_id=NEW.staff_id AND d.designation='Field Supervisor' AND d.relief_capable=1
+  ) THEN RAISE(ABORT, 'FSA display is restricted to an authorised Field Supervisor') END;
   SELECT CASE WHEN EXISTS (
     SELECT 1 FROM leave_requests l
     WHERE l.staff_id=NEW.staff_id AND l.date=NEW.duty_date
