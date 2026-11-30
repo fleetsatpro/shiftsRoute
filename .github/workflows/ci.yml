@@ -394,7 +394,7 @@ jobs:
           {
             printf 'SHIFTSROUTE_ORIGIN_SECRET='
             cat "$RUNNER_TEMP/shiftsroute-origin-secret"
-            printf '\\n'
+            printf '\n'
           } > "$RUNNER_TEMP/shiftsroute-secrets.env"
           test -s "$RUNNER_TEMP/shiftsroute-secrets.env"
 
@@ -433,6 +433,6 @@ jobs:
             response="$(curl --fail --silent --show-error --retry 12 --retry-delay 2 --retry-all-errors \
               -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' \
               "${origin}/api/health")"
-            printf '%s\\n' "$response"
-            printf '%s' "$response" | grep -Eq '"ok'[[:space:]]*:[[:space:]]*true'
+            printf '%s\n' "$response"
+            printf '%s' "$response" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'
           done
