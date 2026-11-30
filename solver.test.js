@@ -340,3 +340,62 @@ test('a locked rotation conflict is returned as a hard fixed-assignment conflict
   assert.equal(result.fixedConflicts[0].source, 'rotation');
   assert.equal(result.fixedConflicts[0].date, '2026-12-03');
 });
+
+
+test('hard minimum coverage audit reports every under-filled calendar day and night', () => {
+  const result = generateSchedule({
+    month: '2026-02',
+    department: { id: 'ISOC', day_code: 'D', night_code: 'N', day_min: 3, day_max: 3, night_min: 3, night_max: 3, night_rest_rule: 1 },
+    staff: [],
+  });
+  assert.equal(result.coverageShortfalls.length, 56);
+  assert.deepEqual(result.coverageShortfalls[0], {
+    date: '2026-02-01', department_id: 'ISOC', shift_code: 'D',
+    shift_type: 'day', covered: 0, minimum: 3, shortfall: 3,
+  });
+  assert.deepEqual(result.coverageShortfalls[1], {
+    date: '2026-02-01', department_id: 'ISOC', shift_code: 'night',
+    covered: 0, minimum: 3, shortfall: 3,
+  });
+  assert.ok(result.warnings.some(warning => warning.includes('HARD MINIMUM NOT MET')));
+});
+
+test('trainee marker does not count as independent staffing toward a hard minimum', () => {
+  const result = generateSchedule({
+    month: '2026-12',
+    department: { id: 'SCE', day_code: 'DC', night_code: 'NC', day_min: 2, day_max: 2, night_min: 0, night_max: 0, night_rest_rule: 1 },
+    staff: [
+      { id: 'qualified', can_day: 1, can_night: 0, max_consecutive_days: 5 },
+      { id: 'trainee', can_day: 1, can_night: 0, max_consecutive_days: 5 },
+    ],
+    fixedAssignments: { trainee: { '2026-12-01': { shift_code: 'T', assignment_source: 'training' } } },
+  });
+  const shortfall = result.coverageShortfalls.find(item => item.date === '2026-12-01' && item.shift_type === 'day');
+  assert.deepEqual(shortfall, {
+    date: '2026-12-01', department_id: 'SCE', shift_code: 'DC',
+    shift_type: 'day', covered: 1, minimum: 2, shortfall: 1,
+  });
+});
+
+test('approved Field Supervisor assignment counts only against its recorded target shift', () => {
+  const result = generateSchedule({
+    month: '2026-12',
+    department: { id: 'ISOC', day_code: 'D', night_code: 'N', day_min: 3, day_max: 3, night_min: 0, night_max: 0, night_rest_rule: 1 },
+    staff: [
+      { id: 'one', can_day: 1, can_night: 0, max_consecutive_days: 5 },
+      { id: 'two', can_day: 1, can_night: 0, max_consecutive_days: 5 },
+      { id: 'field', can_day: 1, can_night: 0, max_consecutive_days: 5, relief_only: 1 },
+    ],
+    fixedAssignments: {
+      field: {
+        '2026-12-01': {
+          shift_code: 'FSA', coverage_department_id: 'ISOC',
+          coverage_shift_code: 'D', assignment_source: 'field_supervisor',
+        },
+      },
+    },
+  });
+  assert.ok(!result.coverageShortfalls.some(item => item.date === '2026-12-01' && item.shift_type === 'day'));
+  assert.equal(result.assignmentMeta.field['2026-12-01'].coverage_department_id, 'ISOC');
+  assert.equal(result.assignmentMeta.field['2026-12-01'].coverage_shift_code, 'D');
+});
