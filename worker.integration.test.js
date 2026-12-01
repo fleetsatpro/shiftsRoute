@@ -754,7 +754,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     const visibleRelief = await fetch(baseUrl + '/api/workforce/relief-assignments?month=2026-12', { headers: { cookie: hildaCookie } });
     assert.equal(visibleRelief.status, 200);
     const reliefItems = await visibleRelief.json();
-    assert.ok(reliefItems.some(row => row.id === requested.id && row.status === 'approved'));
+    assert.ok(reliefItems.some(row => row.id === patrickReliefRecord.id && row.status === 'approved'));
     assert.ok(reliefItems.some(row => row.id === clintonRelief.id && row.status === 'approved'));
     assert.ok(reliefItems.some(row => row.id === sceNightRelief.id && row.status === 'approved'));
 
