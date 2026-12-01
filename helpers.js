@@ -56,6 +56,48 @@ const PRIOR_WORK_CODES = new Set(['D','N','DC','NC','T','FSA','MD','MN']);
  * Rows may include assignments from more than one operational desk.
  * The last work type is retained even when the latest dates are off-days.
  */
+const ROTATION_WORK_CODES = new Set(['D','N','DC','NC','T','FSA','MD','MN']);
+
+/**
+ * Expand effective-dated anchored home rotations into actual work entries.
+ * Relief validation must account for work blocks even when no home roster
+ * has yet been generated for those dates.
+ */
+export function buildRotationWorkEntries(patterns = [], centerDate, beforeDays = 8, afterDays = 8) {
+  if (!isValidCalendarDate(centerDate)) return [];
+  const dayMs = 86400000;
+  const centerTs = Date.parse(centerDate + 'T00:00:00Z');
+  const before = Number.isFinite(Number(beforeDays)) ? Math.max(0, Math.floor(Number(beforeDays))) : 8;
+  const after = Number.isFinite(Number(afterDays)) ? Math.max(0, Math.floor(Number(afterDays))) : 8;
+  const startTs = centerTs - before * dayMs;
+  const endTs = centerTs + after * dayMs;
+  const orderedPatterns = [...(patterns || [])].sort((a, b) =>
+    String(b?.effective_from || '').localeCompare(String(a?.effective_from || ''))
+  );
+  const workByDate = new Map();
+
+  for (const pattern of orderedPatterns) {
+    let cycle;
+    try { cycle = JSON.parse(pattern?.cycle_codes_json || '[]'); } catch { continue; }
+    if (!Array.isArray(cycle) || cycle.length === 0) continue;
+    const anchorTs = Date.parse(String(pattern?.anchor_date || '') + 'T00:00:00Z');
+    if (!Number.isFinite(anchorTs)) continue;
+
+    for (let dateTs = startTs; dateTs <= endTs; dateTs += dayMs) {
+      const date = new Date(dateTs).toISOString().slice(0, 10);
+      if (pattern.effective_from && date < pattern.effective_from) continue;
+      if (pattern.effective_to && date > pattern.effective_to) continue;
+      const offset = Math.floor((dateTs - anchorTs) / dayMs);
+      const code = cycle[((offset % cycle.length) + cycle.length) % cycle.length];
+      if (ROTATION_WORK_CODES.has(code) && !workByDate.has(date)) {
+        workByDate.set(date, { date, code });
+      }
+    }
+  }
+
+  return [...workByDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export function summarizePriorFinalStateRows(entries = []) {
   const rows = (entries || [])
     .filter(entry => typeof entry?.date === 'string')

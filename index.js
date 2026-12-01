@@ -22,7 +22,7 @@
 //   GET    /api/health                    → { ok: true, ts }           [none]
 
 import { generateSchedule, daysInMonth, dateStr } from './solver.js';
-import { buildCsv, isValidCalendarDate, isValidMonth, summarizePriorFinalStateRows } from './helpers.js';
+import { buildCsv, buildRotationWorkEntries, isValidCalendarDate, isValidMonth, summarizePriorFinalStateRows } from './helpers.js';
 import {
   sha256Hex,
   hashPin,
@@ -374,7 +374,7 @@ export default {
         }
         // A relief deployment is one actual workday across all desks. Include
         // any primary Duty Ops date, and enforce work-block and full recovery rules.
-        const [personPolicy, neighbouringAssignments, managerDutyRows] = await Promise.all([
+        const [personPolicy, neighbouringAssignments, managerDutyRows, homeRotationPatterns] = await Promise.all([
           env.DB.prepare('SELECT max_consecutive_days,min_recovery_days FROM staff_shift_policies WHERE staff_id=?').bind(staff_id).first(),
           env.DB.prepare(
             'SELECT DISTINCT sa.date,COALESCE(sa.coverage_shift_code,sa.shift_code) AS effective_code ' +
@@ -388,9 +388,20 @@ export default {
             ? env.DB.prepare("SELECT duty_date AS date,'MD' AS code FROM duty_ops_assignments WHERE manager_staff_id=? AND duty_date BETWEEN date(?,'-8 days') AND date(?,'+8 days') AND status IN ('assigned','confirmed')")
               .bind(staff_id,duty_date,duty_date).all()
             : Promise.resolve({results:[]}),
+          ['ISOC','SCE'].includes(person.department_id)
+            ? env.DB.prepare(
+                'SELECT cycle_codes_json,anchor_date,effective_from,effective_to FROM workforce_rotation_patterns ' +
+                "WHERE staff_id=? AND department_id=? AND effective_from<=date(?,'+8 days') " +
+                "AND (effective_to IS NULL OR effective_to>=date(?,'-8 days')) ORDER BY effective_from DESC"
+              ).bind(staff_id,person.department_id,duty_date,duty_date).all()
+            : Promise.resolve({results:[]}),
         ]);
+        const homeRotationAssignments = buildRotationWorkEntries(
+          homeRotationPatterns.results || [], duty_date, 8, 8
+        );
         const recoveryError=recoveryTimelineError([
           ...(neighbouringAssignments.results||[]).map(row=>({date:row.date,code:row.effective_code})),
+          ...homeRotationAssignments,
           ...(managerDutyRows.results||[]).map(row=>({date:row.date,code:'MD'})),
           {date:duty_date,code:shift_code},
         ],{

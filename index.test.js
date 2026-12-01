@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCsv, isValidCalendarDate, isValidMonth, summarizePriorFinalStateRows } from './helpers.js';
+import { buildCsv, buildRotationWorkEntries, isValidCalendarDate, isValidMonth, summarizePriorFinalStateRows } from './helpers.js';
 
 test('calendar validation rejects impossible and malformed dates/months', () => {
   assert.equal(isValidCalendarDate('2026-11-27'), true);
@@ -57,4 +57,61 @@ test('prior final state counts a live work streak without resetting at month end
     { date: '2026-11-27', code: 'O' },
   ]);
   assert.deepEqual(state, { lastShift: 'day', consecutiveWork: 3, consecutiveRestDays: 0 });
+});
+
+
+test('rotation timeline includes work blocks around an off-cycle relief date before home schedules exist', () => {
+  const entries = buildRotationWorkEntries([{
+    anchor_date: '2026-12-01',
+    effective_from: '2026-12-01',
+    effective_to: null,
+    cycle_codes_json: JSON.stringify([
+      'D','D','D','D','D',
+      'O','O','O','O','O',
+      'N','N','N','N','N',
+      'O','O','O','O','O',
+    ]),
+  }], '2026-12-10', 8, 8);
+
+  assert.deepEqual(
+    entries.filter(row => row.date >= '2026-12-02' && row.date <= '2026-12-05'),
+    [
+      { date: '2026-12-02', code: 'D' },
+      { date: '2026-12-03', code: 'D' },
+      { date: '2026-12-04', code: 'D' },
+      { date: '2026-12-05', code: 'D' },
+    ],
+  );
+  assert.deepEqual(
+    entries.filter(row => row.date >= '2026-12-11' && row.date <= '2026-12-15'),
+    [
+      { date: '2026-12-11', code: 'N' },
+      { date: '2026-12-12', code: 'N' },
+      { date: '2026-12-13', code: 'N' },
+      { date: '2026-12-14', code: 'N' },
+      { date: '2026-12-15', code: 'N' },
+    ],
+  );
+  assert.ok(!entries.some(row => row.date >= '2026-12-06' && row.date <= '2026-12-10'),
+    'off-cycle dates must not be counted as planned work');
+});
+
+test('rotation timeline respects effective bounds and safely ignores malformed cycles', () => {
+  assert.deepEqual(buildRotationWorkEntries([
+    {
+      anchor_date: '2026-12-01',
+      effective_from: '2026-12-03',
+      effective_to: '2026-12-04',
+      cycle_codes_json: '["D","D","O"]',
+    },
+    {
+      anchor_date: '2026-12-01',
+      effective_from: '2026-12-01',
+      effective_to: null,
+      cycle_codes_json: '{bad json',
+    },
+  ], '2026-12-03', 2, 2), [
+    { date: '2026-12-03', code: 'O' },
+    { date: '2026-12-04', code: 'D' },
+  ]);
 });
