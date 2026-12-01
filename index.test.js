@@ -110,6 +110,12 @@ test('rotation timeline respects effective bounds and safely ignores malformed c
       effective_to: null,
       cycle_codes_json: '{bad json',
     },
+    {
+      anchor_date: '2026-12-01',
+      effective_from: '2026-12-01',
+      effective_to: null,
+      cycle_codes_json: '["D"]',
+    },
   ], '2026-12-03', 2, 2), [
     { date: '2026-12-04', code: 'D' },
   ]);

@@ -74,7 +74,9 @@ export function buildRotationWorkEntries(patterns = [], centerDate, beforeDays =
   const orderedPatterns = [...(patterns || [])].sort((a, b) =>
     String(b?.effective_from || '').localeCompare(String(a?.effective_from || ''))
   );
-  const workByDate = new Map();
+  // Select the newest effective pattern for every date, including O days.
+  // A newer rest day must shadow an older still-open work pattern.
+  const selectedByDate = new Map();
 
   for (const pattern of orderedPatterns) {
     let cycle;
@@ -87,15 +89,16 @@ export function buildRotationWorkEntries(patterns = [], centerDate, beforeDays =
       const date = new Date(dateTs).toISOString().slice(0, 10);
       if (pattern.effective_from && date < pattern.effective_from) continue;
       if (pattern.effective_to && date > pattern.effective_to) continue;
+      if (selectedByDate.has(date)) continue;
       const offset = Math.floor((dateTs - anchorTs) / dayMs);
       const code = cycle[((offset % cycle.length) + cycle.length) % cycle.length];
-      if (ROTATION_WORK_CODES.has(code) && !workByDate.has(date)) {
-        workByDate.set(date, { date, code });
-      }
+      selectedByDate.set(date, { date, code });
     }
   }
 
-  return [...workByDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return [...selectedByDate.values()]
+    .filter(row => ROTATION_WORK_CODES.has(row.code))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export function summarizePriorFinalStateRows(entries = []) {
