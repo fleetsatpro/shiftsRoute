@@ -765,7 +765,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       body: JSON.stringify({
         staff_id: 'cate', department_id: 'ISOC',
         effective_from: '2026-12-01', anchor_date: '2026-12-01',
-        cycle_codes: ['D','D','O','O'],
+        cycle_codes: ['D','D','D','D','O','O','O','O','N','N','N','N','O','O','O','O'],
       }),
     });
     assert.equal(rotationResponse.status, 201, await rotationResponse.clone().text());
@@ -773,12 +773,13 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(rotationList.status, 200);
     assert.ok((await rotationList.json()).some(pattern => pattern.staff_id === 'cate'
       && pattern.department_id === 'ISOC'
-      && pattern.cycle_codes.join(',') === 'D,D,O,O'));
+      && pattern.cycle_codes.join(',') === 'D,D,D,D,O,O,O,O,N,N,N,N,O,O,O,O'));
     const rotatedIsoc = await generateDepartment('ISOC');
     const cateAssignments = new Map(rotatedIsoc.assignments.filter(row => row.staff_id === 'cate').map(row => [row.date,row.shift_code]));
-    for (let day = 1; day <= 12; day++) {
+    const cateCycle = ['D','D','D','D','O','O','O','O','N','N','N','N','O','O','O','O'];
+    for (let day = 1; day <= 16; day++) {
       const date = '2026-12-' + String(day).padStart(2,'0');
-      assert.equal(cateAssignments.get(date), ['D','D','O','O'][(day-1)%4], 'Cate rotation day ' + date);
+      assert.equal(cateAssignments.get(date), cateCycle[(day-1)%cateCycle.length], 'Cate rotation day ' + date);
     }
     // Cross-desk relief eligibility for new SCE hires is granted only
     // after HR confirms their effective-dated home-team qualification.
