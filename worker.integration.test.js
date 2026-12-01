@@ -781,6 +781,20 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       const date = '2026-12-' + String(day).padStart(2,'0');
       assert.equal(cateAssignments.get(date), cateCycle[(day-1)%cateCycle.length], 'Cate rotation day ' + date);
     }
+    // The custom HR cycle is a December-only fixture. Close its effective
+    // window after verifying the December anchor so it cannot distort the
+    // independent February staffing-floor regression below.
+    wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE workforce_rotation_patterns SET effective_to='2026-12-31' " +
+      "WHERE staff_id='cate' AND department_id='ISOC' AND effective_from='2026-12-01' AND effective_to IS NULL;"
+    ], persistDir);
+    const februaryRotationList = await fetch(baseUrl + '/api/workforce/rotation-patterns?month=2027-02', {
+      headers: { cookie: mercyCookie },
+    });
+    assert.equal(februaryRotationList.status, 200);
+    assert.ok(!(await februaryRotationList.json()).some(pattern => pattern.staff_id === 'cate'),
+      'the December-only Cate fixture must not affect February staffing');
+
     // Cross-desk relief eligibility for new SCE hires is granted only
     // after HR confirms their effective-dated home-team qualification.
     const newHire = await fetch(baseUrl + '/api/hr/staff', {
