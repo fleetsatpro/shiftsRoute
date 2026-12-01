@@ -113,7 +113,7 @@ test('production rollout for 0018 is explicitly gated, backed up, and post-verif
   assert.ok(start >= 0 && end > start, 'production release workflow section must exist');
   const release = workflow.slice(start, end);
 
-  assert.match(release, /"release\\(production\\): shiftsRoute 0018"/);
+  assert.ok(release.includes('"release(production): shiftsRoute 0018'));
   assert.match(release, /Confirm migrations 0009–0018 are the only pending production migrations/);
   for (const migration of [
     '0009_fatigue_aware_roster_rotation.sql',
@@ -128,11 +128,11 @@ test('production rollout for 0018 is explicitly gated, backed up, and post-verif
     '0018_relief_update_requires_receiving_roster.sql',
   ]) assert.ok(release.includes(migration), 'release preflight must enumerate ' + migration);
 
-  assert.match(release, /shiftsroute-prod-pre-0018\\.sql/);
+  assert.ok(release.includes('shiftsroute-prod-pre-0018.sql'));
   assert.match(release, /retention-days: 90/);
   assert.match(release, /Apply production D1 migrations 0009–0018/);
   assert.match(release, /assert_sql_pass/);
-  assert.match(release, /Mozilla\\/5\\.0/);
-  assert.match(release, /https:\\/\\/wsishifts\\.sonalit\\.com/);
-  assert.match(release, /https:\\/\\/rocshift\\.sonalit\\.com/);
+  assert.ok(release.includes('Mozilla/5.0'));
+  assert.ok(release.includes('https://wsishifts.sonalit.com'));
+  assert.ok(release.includes('https://rocshift.sonalit.com'));
 });
