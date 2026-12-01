@@ -218,13 +218,13 @@ jobs:
         run: |
           set -euo pipefail
           case "$RELEASE_COMMIT_MESSAGE" in
-            "release(production): shiftsRoute 0008"*)
+            "release(production): shiftsRoute 0018"*)
               echo "authorized=true" >> "$GITHUB_OUTPUT"
               echo "Explicit production release guard passed."
               ;;
             *)
               echo "authorized=false" >> "$GITHUB_OUTPUT"
-              echo "Not the designated release commit; all production steps will be skipped."
+              echo "Not the designated 0018 release commit; all production steps will be skipped."
               ;;
           esac
 
@@ -242,65 +242,112 @@ jobs:
         if: steps.release-guard.outputs.authorized == 'true'
         run: npm install --no-audit --no-fund
 
-      - name: Confirm 0008 is the only pending production migration
+      - name: Confirm migrations 0009–0018 are the only pending production migrations
         if: steps.release-guard.outputs.authorized == 'true'
         shell: bash
         run: |
           set -euo pipefail
           npx wrangler d1 migrations list raw-ter-shift --remote --config wrangler.toml | tee migration-preflight.txt
-          pending="$(grep -oE '000[0-9]_[[:alnum:]_.-]+' migration-preflight.txt | sort -u || true)"
-          printf 'Pending migrations: %s\n' "$pending"
-          test "$pending" = "0008_non_negotiable_minimum_coverage.sql"
+          pending="$(grep -oE '00[0-9]{2}_[[:alnum:]_.-]+' migration-preflight.txt | sort -u || true)"
+          expected="$(printf '%s\n' \
+            '0009_fatigue_aware_roster_rotation.sql' \
+            '0010_manager_home_desk_relief.sql' \
+            '0011_balanced_duty_ops_relief_cycle.sql' \
+            '0012_relief_shortage_leave_accounting.sql' \
+            '0013_normalize_sce_rotation_codes.sql' \
+            '0014_patrick_isoc_day_relief_qualification.sql' \
+            '0015_duty_ops_coverage_metadata_guard.sql' \
+            '0016_rephase_sce_for_recovery_safe_relief.sql' \
+            '0017_relief_target_shift_code_integrity.sql' \
+            '0018_relief_update_requires_receiving_roster.sql' | sort -u)"
+          if [ "$pending" != "$expected" ]; then
+            printf 'Unexpected pending production migrations.\nExpected:\n%s\nActual:\n%s\n' "$expected" "$pending"
+            exit 1
+          fi
+          printf 'Exact pending migration chain verified:\n%s\n' "$pending"
 
-      - name: Export production D1 before migration
+      - name: Verify production workforce identities before schema mutation
         if: steps.release-guard.outputs.authorized == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          npx wrangler d1 export raw-ter-shift --remote --skip-confirmation --output=shiftsroute-prod-pre-0008.sql --config wrangler.toml
-          test -s shiftsroute-prod-pre-0008.sql
-          sha256sum shiftsroute-prod-pre-0008.sql | tee shiftsroute-prod-pre-0008.sha256
+          result="$(npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT CASE WHEN (SELECT COUNT(*) FROM staff s WHERE s.active=1 AND ((s.department_id='ISOC' AND s.id IN ('benson','cate','charles','daisy','eugene','joan','mercy-dorice','oliera','osewe','stephen','tabitha')) OR (s.department_id='SCE' AND s.id IN ('chebet','griffin','moreen','murad'))) AND EXISTS (SELECT 1 FROM staff_department_qualifications q WHERE q.staff_id=s.id AND q.department_id=s.department_id AND q.relief_only=0 AND q.effective_to IS NULL))=15 AND (SELECT COUNT(*) FROM staff_shift_policies WHERE staff_id IN ('benson','cate','charles','daisy','eugene','joan','mercy-dorice','oliera','osewe','stephen','tabitha','chebet','griffin','moreen','murad','hilda','patrick','wayne'))=18 AND (SELECT COUNT(*) FROM staff WHERE active=1 AND ((id='hilda' AND department_id='ISOC') OR (id='patrick' AND department_id='SCE')))=2 AND EXISTS (SELECT 1 FROM staff WHERE id='wayne' AND active=1 AND department_id='ISOC' AND role='technical_assistant') THEN 'PASS' ELSE 'FAIL' END AS workforce_preflight;")"
+          printf '%s\n' "$result"
+          printf '%s' "$result" | grep -Fq 'PASS'
+          if printf '%s' "$result" | grep -Fq 'FAIL'; then
+            echo "Production workforce seed identities or policy rows do not match the reviewed rotation plan."
+            exit 1
+          fi
+
+      - name: Export production D1 before migration 0009–0018
+        if: steps.release-guard.outputs.authorized == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 export raw-ter-shift --remote --skip-confirmation --output=shiftsroute-prod-pre-0018.sql --config wrangler.toml
+          test -s shiftsroute-prod-pre-0018.sql
+          sha256sum shiftsroute-prod-pre-0018.sql | tee shiftsroute-prod-pre-0018.sha256
           printf 'Backup file size: '
-          wc -c < shiftsroute-prod-pre-0008.sql
+          wc -c < shiftsroute-prod-pre-0018.sql
 
       - name: Retain pre-migration production backup
         if: steps.release-guard.outputs.authorized == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: shiftsroute-production-d1-pre-0008-${{ github.run_id }}
+          name: shiftsroute-production-d1-pre-0018-${{ github.run_id }}
           path: |
-            shiftsroute-prod-pre-0008.sql
-            shiftsroute-prod-pre-0008.sha256
+            shiftsroute-prod-pre-0018.sql
+            shiftsroute-prod-pre-0018.sha256
           if-no-files-found: error
           retention-days: 90
 
-      - name: Apply production D1 migration 0008
+      - name: Apply production D1 migrations 0009–0018
         if: steps.release-guard.outputs.authorized == 'true'
         run: npx wrangler d1 migrations apply raw-ter-shift --remote --force --config wrangler.toml
 
-      - name: Verify production migration and mandatory coverage guards
+      - name: Verify production migration ledger, workforce rules and D1 guards
         if: steps.release-guard.outputs.authorized == 'true'
         shell: bash
         run: |
           set -euo pipefail
           npx wrangler d1 migrations list raw-ter-shift --remote --config wrangler.toml | tee migration-postflight.txt
-          if grep -Fq "0008_non_negotiable_minimum_coverage.sql" migration-postflight.txt; then
-            echo "Migration 0008 remains pending."
+          if grep -Fq "Migrations to be applied:" migration-postflight.txt; then
+            echo "Production D1 still reports pending migrations."
             exit 1
           fi
-          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT id,day_min,day_max,night_min,night_max,day_code,night_code,operational_team FROM departments WHERE id IN ('ISOC','SCE') ORDER BY id;"
-          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT name FROM d1_migrations WHERE name='0008_non_negotiable_minimum_coverage.sql';"
-          npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('trg_departments_minimum_coverage_insert','trg_departments_minimum_coverage_update','trg_schedule_minimum_coverage_publish','trg_schedule_no_published_insert','trg_published_shift_assignments_no_insert','trg_published_shift_assignments_no_update','trg_published_shift_assignments_no_delete','trg_published_schedule_no_rollback','trg_leave_published_minimum_coverage_insert','trg_leave_published_minimum_coverage_update','trg_relief_shortage_capacity_insert','trg_relief_shortage_capacity_update','trg_staff_deactivation_published_minimum') ORDER BY name;"
+
+          assert_sql_pass() {
+            local label="$1"
+            local query="$2"
+            local result
+            result="$(npx wrangler d1 execute raw-ter-shift --remote --config wrangler.toml --command "$query")"
+            printf '%s\n' "$label"
+            printf '%s\n' "$result"
+            if printf '%s' "$result" | grep -Fq 'FAIL'; then
+              echo "$label failed."
+              exit 1
+            fi
+            if ! printf '%s' "$result" | grep -Fq 'PASS'; then
+              echo "$label returned no PASS result."
+              exit 1
+            fi
+          }
+
+          assert_sql_pass "Migration ledger" "SELECT CASE WHEN COUNT(*)=10 AND SUM(CASE WHEN name IN ('0009_fatigue_aware_roster_rotation.sql','0010_manager_home_desk_relief.sql','0011_balanced_duty_ops_relief_cycle.sql','0012_relief_shortage_leave_accounting.sql','0013_normalize_sce_rotation_codes.sql','0014_patrick_isoc_day_relief_qualification.sql','0015_duty_ops_coverage_metadata_guard.sql','0016_rephase_sce_for_recovery_safe_relief.sql','0017_relief_target_shift_code_integrity.sql','0018_relief_update_requires_receiving_roster.sql') THEN 1 ELSE 0 END)=10 THEN 'PASS' ELSE 'FAIL' END AS migration_ledger FROM d1_migrations WHERE id BETWEEN 9 AND 18;"
+          assert_sql_pass "Core rotation patterns" "SELECT CASE WHEN (SELECT COUNT(*) FROM workforce_rotation_patterns WHERE department_id='ISOC' AND id LIKE 'rest-2026-12-%')=11 AND (SELECT COUNT(*) FROM workforce_rotation_patterns WHERE department_id='SCE' AND id LIKE 'rest-2026-12-%')=4 AND NOT EXISTS (SELECT 1 FROM workforce_rotation_patterns p, json_each(p.cycle_codes_json) c WHERE p.department_id='SCE' AND p.id LIKE 'rest-2026-12-%' AND c.value IN ('D','N')) THEN 'PASS' ELSE 'FAIL' END AS rotation_patterns;"
+          assert_sql_pass "Duty Ops manager patterns and designations" "SELECT CASE WHEN (SELECT COUNT(*) FROM duty_ops_rotation_patterns WHERE manager_staff_id IN ('hilda','patrick') AND effective_from='2026-12-01' AND json_array_length(cycle_codes_json)=36)=2 AND (SELECT COUNT(*) FROM workforce_staff_designations WHERE staff_id IN ('hilda','patrick') AND designation='Duty Ops Manager' AND relief_capable=0)=2 AND (SELECT COUNT(*) FROM staff WHERE id IN ('hilda','patrick') AND role='duty_ops_manager')=2 THEN 'PASS' ELSE 'FAIL' END AS manager_patterns;"
+          assert_sql_pass "Role preservation and staffing floors" "SELECT CASE WHEN EXISTS (SELECT 1 FROM staff WHERE id='wayne' AND role='technical_assistant' AND department_id='ISOC') AND (SELECT COUNT(*) FROM departments WHERE (id='ISOC' AND day_min=3 AND night_min=3 AND day_code='D' AND night_code='N') OR (id='SCE' AND day_min=2 AND night_min=1 AND day_code='DC' AND night_code='NC'))=2 THEN 'PASS' ELSE 'FAIL' END AS staffing_floors;"
+          assert_sql_pass "Relief and assignment integrity triggers" "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('trg_relief_no_leave_or_training_insert','trg_relief_no_leave_or_training_update','trg_relief_shortage_capacity_insert','trg_relief_shortage_capacity_update','trg_shift_assignment_workforce_guard_insert','trg_shift_assignment_workforce_guard_update','trg_relief_target_shift_code_insert','trg_relief_target_shift_code_update','trg_relief_update_requires_receiving_roster'))=9 THEN 'PASS' ELSE 'FAIL' END AS guard_triggers;"
 
       - name: Deploy routesa with production configuration
         if: steps.release-guard.outputs.authorized == 'true'
         run: |
-          npx wrangler deploy --config wrangler.toml --message "Controlled production release: reference roster and shortage-only relief"
+          npx wrangler deploy --config wrangler.toml --message "Controlled production release: fatigue-aware roster and 4-day recovery policy"
 
       - name: Deploy shiftsroutes with production configuration
         if: steps.release-guard.outputs.authorized == 'true'
         run: |
-          npx wrangler deploy --config wrangler.shiftsroutes.toml --message "Controlled production release: reference roster and shortage-only relief"
+          npx wrangler deploy --config wrangler.shiftsroutes.toml --message "Controlled production release: fatigue-aware roster and 4-day recovery policy"
 
       - name: Confirm deployed versions with Wrangler
         if: steps.release-guard.outputs.authorized == 'true'
@@ -308,13 +355,16 @@ jobs:
           set -euo pipefail
           npx wrangler deployments list --config wrangler.toml
           npx wrangler deployments list --config wrangler.shiftsroutes.toml
+
       - name: Smoke-test both public operational portals
         if: steps.release-guard.outputs.authorized == 'true'
         shell: bash
         run: |
           set -euo pipefail
           for origin in https://wsishifts.sonalit.com https://rocshift.sonalit.com; do
-            response="$(curl --fail --silent --show-error --retry 12 --retry-delay 2 --retry-all-errors "${origin}/api/health")"
+            response="$(curl --fail --silent --show-error --retry 12 --retry-delay 2 --retry-all-errors \
+              -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' \
+              "${origin}/api/health")"
             printf '%s\n' "$response"
             printf '%s' "$response" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'
           done
