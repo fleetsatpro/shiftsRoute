@@ -920,10 +920,13 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     ], persistDir), /minimum staffing floors cannot be lowered/i);
 
     // Approved leave cannot silently remove a controller from a published
-    // shift and make that date under-covered. Pending leave may be planned,
-    // but cannot be approved until replacement coverage is published.
+    // shift and make that date under-covered. Use Joan's final day in her
+    // 2–5 February day block so the pending absence is followed by her full
+    // six-day rest block before the next night cycle. Pending leave may be
+    // planned, but cannot be approved until replacement coverage is published.
     const publishedDayAssignment = futureIsocRoster.assignments.find(row =>
-      row.department_id === 'ISOC' && row.shift_code === 'D' && row.date === '2027-02-03');
+      row.staff_id === 'joan' && row.department_id === 'ISOC'
+        && row.shift_code === 'D' && row.date === '2027-02-05');
     assert.ok(publishedDayAssignment, 'fixture needs a published ISOC day assignment');
     const rejectedApprovedLeave = await fetch(baseUrl + '/api/leave', {
       method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
