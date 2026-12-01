@@ -117,6 +117,9 @@ test('rotation timeline respects effective bounds and safely ignores malformed c
       cycle_codes_json: '["D"]',
     },
   ], '2026-12-03', 2, 2), [
+    { date: '2026-12-01', code: 'D' },
+    { date: '2026-12-02', code: 'D' },
     { date: '2026-12-04', code: 'D' },
+    { date: '2026-12-05', code: 'D' },
   ]);
 });
