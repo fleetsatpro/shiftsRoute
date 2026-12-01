@@ -862,6 +862,49 @@ export default {
         if (leave || relief || (schedule && !['O','L','PL','ML','SL'].includes(schedule.shift_code))) {
           return json({ error: 'Training cannot overlap approved leave, active relief or an existing rostered shift' }, { status: 409 });
         }
+
+        // Training is a day activity for fatigue purposes. Validate it against
+        // the latest cross-desk work history before persisting the marker, so
+        // it cannot consume a recovery day or sit immediately before a night.
+        const [shiftPolicy,homeDepartment,neighbouringAssignments,otherTraining,managerDutyRows] = await Promise.all([
+          env.DB.prepare('SELECT max_consecutive_days,min_recovery_days FROM staff_shift_policies WHERE staff_id=?')
+            .bind(body.staff_id).first(),
+          env.DB.prepare('SELECT night_rest_rule FROM departments WHERE id=?')
+            .bind(target.department_id).first(),
+          env.DB.prepare(
+            'SELECT DISTINCT sa.date,COALESCE(sa.coverage_shift_code,sa.shift_code) AS effective_code ' +
+            'FROM shift_assignments sa JOIN schedules sc ON sc.id=sa.schedule_id ' +
+            "WHERE sa.staff_id=? AND sa.date BETWEEN date(?,'-8 days') AND date(?,'+8 days') AND sa.date<>? " +
+            "AND sa.shift_code NOT IN ('O','L','PL','ML','SL') " +
+            "AND sc.id=(SELECT latest.id FROM schedules latest WHERE latest.month=sc.month " +
+            "AND latest.department_id=sc.department_id AND latest.status IN ('draft','published') " +
+            'ORDER BY latest.generated_at DESC LIMIT 1) ORDER BY sa.date,sc.department_id'
+          ).bind(body.staff_id,body.date,body.date,body.date).all(),
+          env.DB.prepare(
+            "SELECT date,marker_code AS effective_code FROM workforce_staff_markers " +
+            "WHERE staff_id=? AND date BETWEEN date(?,'-8 days') AND date(?,'+8 days') " +
+            "AND date<>? AND status='approved'"
+          ).bind(body.staff_id,body.date,body.date,body.date).all(),
+          env.DB.prepare(
+            "SELECT duty_date AS date,'MD' AS effective_code FROM duty_ops_assignments " +
+            "WHERE manager_staff_id=? AND duty_date BETWEEN date(?,'-8 days') AND date(?,'+8 days') " +
+            "AND status IN ('assigned','confirmed')"
+          ).bind(body.staff_id,body.date,body.date).all(),
+        ]);
+        const recoveryError = recoveryTimelineError([
+          ...(neighbouringAssignments.results || []),
+          ...(otherTraining.results || []),
+          ...(managerDutyRows.results || []),
+          { date: body.date, code: 'T' },
+        ], {
+          maxConsecutiveDays: Number(shiftPolicy?.max_consecutive_days || 5),
+          minRecoveryDays: Number(shiftPolicy?.min_recovery_days ?? 4),
+          enforceNightRest: homeDepartment?.night_rest_rule === 1,
+        });
+        if (recoveryError) {
+          return json({ error: 'Training conflicts with the employee fatigue/recovery policy: ' + recoveryError }, { status: 409 });
+        }
+
         const id = uuid();
         try {
           await env.DB.batch([

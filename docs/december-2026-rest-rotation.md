@@ -71,3 +71,5 @@ Migration `0017_relief_target_shift_code_integrity.sql` enforces each receiving 
 
 
 Migration `0018_relief_update_requires_receiving_roster.sql` prevents pending or approved relief records from being moved to a date/desk without an already-generated receiving roster for that month, matching the insert-time and Worker safeguards.
+
+Training markers are treated as work activities for fatigue calculations. The Worker rejects a marker that would consume a required four-day recovery block, exceed the consecutive-day cap, or create an unsafe day/night transition. Training is never counted as independent desk coverage.

@@ -689,7 +689,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
       body: JSON.stringify({ staff_id: 'mercy-dorice', date: trainingDate, marker_code: 'T', reason: 'New ISOC controller induction with assigned supervisor' }),
     });
-    assert.equal(trainee.status, 201, await trainee.clone().text());
+    assert.equal(trainee.status, 409, await trainee.clone().text());
+    assert.match((await trainee.json()).error, /consecutive full days off|day and night assignments/i,
+      'a training day must not consume a protected recovery day or create day-to-night adjacency');
 
     const persistedDoriceLeave = await fetch(baseUrl + '/api/leave?staff_id=mercy-dorice&month=2026-12', {
       headers: { cookie: griffinCookie },
@@ -705,14 +707,15 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === paternityDate)?.shift_code, 'PL');
     assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === maternityDate)?.shift_code, 'ML');
     assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === sickDate)?.shift_code, 'SL');
-    assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === trainingDate)?.shift_code, 'T');
+    assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === trainingDate)?.shift_code, 'O',
+      'the fourth recovery day remains off because training on it was correctly rejected');
     const doricePersonal = await fetch(baseUrl + '/api/workforce/my-roster?month=2026-12', { headers: { cookie: doriceCookie } });
     assert.equal(doricePersonal.status, 200);
     const doriceData = await doricePersonal.json();
     assert.equal(doriceData.my_shifts[paternityDate], 'PL');
     assert.equal(doriceData.my_shifts[maternityDate], 'ML');
     assert.equal(doriceData.my_shifts[sickDate], 'SL');
-    assert.equal(doriceData.my_shifts[trainingDate], 'T');
+    assert.equal(doriceData.my_shifts[trainingDate], 'O');
 
     const doriceWorkDate = regeneratedIsoc.assignments.find(row =>
       row.staff_id === 'mercy-dorice' && ['D','N'].includes(row.shift_code))?.date;
@@ -739,9 +742,14 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       "INSERT INTO workforce_staff_markers (id,staff_id,date,marker_code,reason,status,created_by) VALUES " +
       "('trigger-training-relief','clinton-juma','" + clintonDate + "','T','Conflict test for direct D1 write','approved','griffin');"
     ], persistDir), /Training conflicts with a pending or approved relief deployment/i);
+    const trainingGuardDate = '2027-01-02';
+    wrangler(['d1','execute',database,'--local','--command',
+      "INSERT INTO workforce_staff_markers (id,staff_id,date,marker_code,reason,status,created_by) VALUES " +
+      "('trigger-approved-training','mercy-dorice','" + trainingGuardDate + "','T','Approved future training for leave trigger test','approved','griffin');"
+    ], persistDir);
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
       "INSERT INTO leave_requests (id,staff_id,date,status,leave_type) VALUES " +
-      "('trigger-leave-training','mercy-dorice','" + trainingDate + "','approved','SL');"
+      "('trigger-leave-training','mercy-dorice','" + trainingGuardDate + "','approved','SL');"
     ], persistDir), /Leave conflicts with an approved trainee assignment/i);
     const visibleRelief = await fetch(baseUrl + '/api/workforce/relief-assignments?month=2026-12', { headers: { cookie: hildaCookie } });
     assert.equal(visibleRelief.status, 200);
