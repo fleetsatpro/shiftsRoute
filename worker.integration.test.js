@@ -876,15 +876,30 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     });
     assert.equal(futureScePublish.status, 200, await futureScePublish.clone().text());
 
-    // Remove one generated SCE day assignment from a separate draft. Publishing
-    // must fail with a precise date/shift deficit, and raw D1 cannot bypass it.
+    // Record a genuine absence on one independent SCE day controller in a
+    // separate draft. Immutable rotation rows are not edited to manufacture a gap.
+    // Publishing must fail with a precise date/shift deficit, and raw D1 cannot bypass it.
     const underfilledSce = await generateForMonth('2027-03', 'SCE');
     assert.deepEqual(underfilledSce.coverage_shortfalls, []);
-    wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE shift_assignments SET shift_code='O' WHERE id=(" +
-      "SELECT id FROM shift_assignments WHERE schedule_id='" + underfilledSce.schedule_id + "' " +
-      "AND date='2027-03-01' AND shift_code='DC' AND assignment_source='generated' LIMIT 1);"
-    ], persistDir);
+    const underfilledSceDetailsResponse = await fetch(baseUrl + '/api/schedules/' + underfilledSce.schedule_id, {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(underfilledSceDetailsResponse.status, 200);
+    const underfilledSceDetails = await underfilledSceDetailsResponse.json();
+    const absentSceDayController = underfilledSceDetails.assignments.find(row =>
+      row.date === '2027-03-01' && row.shift_code === 'DC' && row.role !== 'duty_ops_manager'
+        && row.department_id === 'SCE');
+    assert.ok(absentSceDayController, 'fixture needs an independent SCE day controller on 2027-03-01');
+    const approvedSceAbsence = await fetch(baseUrl + '/api/leave', {
+      method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: absentSceDayController.staff_id,
+        date: '2027-03-01',
+        status: 'approved',
+        leave_type: 'SL',
+      }),
+    });
+    assert.equal(approvedSceAbsence.status, 201, await approvedSceAbsence.clone().text());
     const blockedPublish = await fetch(baseUrl + '/api/schedules/' + underfilledSce.schedule_id + '/publish', {
       method: 'POST', headers: { cookie: griffinCookie },
     });
