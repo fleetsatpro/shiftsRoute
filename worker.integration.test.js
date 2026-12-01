@@ -951,22 +951,64 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     });
     assert.equal(plannedLeave.status, 201, await plannedLeave.clone().text());
 
-    // Pending leave is treated as a planned absence during draft generation.
-    // The solver must backfill from other qualified primary staff before the
-    // roster is publishable; leave approval then preserves the same floor.
+    // A fixed recovery rota is not silently broken to backfill another
+    // controller's absence. With exactly three core ISOC day controllers,
+    // Joan's pending leave leaves a real 2/3 shortage and publication is blocked.
     const pendingLeaveDraft = await generateForMonth('2027-02', 'ISOC');
-    assert.deepEqual(pendingLeaveDraft.coverage_shortfalls, [],
-      'the solver should reallocate qualified staff to cover the planned absence');
+    assert.ok(pendingLeaveDraft.coverage_shortfalls.some(item =>
+      item.date === publishedDayAssignment.date && item.shift_type === 'day'
+        && item.covered === 2 && item.minimum === 3),
+    'the absence must reduce independent ISOC day coverage without borrowing a rest day');
     const pendingLeaveDraftRoster = await fetch(baseUrl + '/api/schedules/' + pendingLeaveDraft.schedule_id, {
       headers: { cookie: griffinCookie },
     });
     assert.equal(pendingLeaveDraftRoster.status, 200);
-    const plannedRoster = await pendingLeaveDraftRoster.json();
-    assert.equal(plannedRoster.assignments.find(row =>
+    const unrelievedRoster = await pendingLeaveDraftRoster.json();
+    assert.equal(unrelievedRoster.assignments.find(row =>
       row.staff_id === publishedDayAssignment.staff_id && row.date === publishedDayAssignment.date)?.shift_code, 'SL',
     'pending leave must be represented as an absence in the draft roster');
 
-    const pendingLeavePublish = await fetch(baseUrl + '/api/schedules/' + pendingLeaveDraft.schedule_id + '/publish', {
+    const blockedPendingLeavePublish = await fetch(baseUrl + '/api/schedules/' + pendingLeaveDraft.schedule_id + '/publish', {
+      method: 'POST', headers: { cookie: griffinCookie },
+    });
+    assert.equal(blockedPendingLeavePublish.status, 409, await blockedPendingLeavePublish.clone().text());
+    assert.ok((await blockedPendingLeavePublish.json()).coverage_shortfalls.some(item =>
+      item.date === publishedDayAssignment.date && item.shift_type === 'day'
+        && item.covered === 2 && item.minimum === 3));
+
+    // A qualified Field Supervisor is used only as an explicitly approved
+    // cross-desk reliever. Hilda requests; Griffin independently approves.
+    const joanAbsenceReliefRequest = await requestRelief(
+      hildaCookie, 'clinton-juma', publishedDayAssignment.date,
+      { target_department_id: 'ISOC', shift_code: 'D', display_code: 'FSA' },
+    );
+    assert.equal(joanAbsenceReliefRequest.status, 201, await joanAbsenceReliefRequest.clone().text());
+    const joanAbsenceRelief = await joanAbsenceReliefRequest.json();
+    const joanAbsenceApproval = await fetch(baseUrl + '/api/workforce/relief-assignments/' + joanAbsenceRelief.id, {
+      method: 'PATCH',
+      headers: { cookie: griffinCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'approved' }),
+    });
+    assert.equal(joanAbsenceApproval.status, 200, await joanAbsenceApproval.clone().text());
+
+    const coveredLeaveDraft = await generateForMonth('2027-02', 'ISOC');
+    assert.deepEqual(coveredLeaveDraft.coverage_shortfalls, [],
+      'approved FSA relief restores the ISOC day minimum without disturbing core rest blocks');
+    const coveredLeaveDraftResponse = await fetch(baseUrl + '/api/schedules/' + coveredLeaveDraft.schedule_id, {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(coveredLeaveDraftResponse.status, 200);
+    const plannedRoster = await coveredLeaveDraftResponse.json();
+    assert.equal(plannedRoster.assignments.find(row =>
+      row.staff_id === publishedDayAssignment.staff_id && row.date === publishedDayAssignment.date)?.shift_code, 'SL');
+    const approvedFieldReliefRow = plannedRoster.assignments.find(row =>
+      row.staff_id === 'clinton-juma' && row.date === publishedDayAssignment.date
+        && row.shift_code === 'FSA' && row.coverage_department_id === 'ISOC'
+        && row.coverage_shift_code === 'D' && row.assignment_source === 'field_supervisor');
+    assert.ok(approvedFieldReliefRow,
+      'the gap must be closed by the specific approved Field Supervisor relief record');
+
+    const pendingLeavePublish = await fetch(baseUrl + '/api/schedules/' + coveredLeaveDraft.schedule_id + '/publish', {
       method: 'POST', headers: { cookie: griffinCookie },
     });
     assert.equal(pendingLeavePublish.status, 200, await pendingLeavePublish.clone().text());
