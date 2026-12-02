@@ -120,6 +120,43 @@ test.describe('real Worker + isolated D1 browser acceptance', () => {
       fullPage: false,
     });
 
+
+    // Specialist workspaces must have their own hierarchy, never inherit the roster hero.
+    await page.locator(isMobile ? '.mobile-nav [data-tab="duty"]' : 'aside [data-tab="duty"]').click();
+    await expect(page.locator('#tab-duty')).toBeVisible();
+    await expect(page.locator('#workspaceHero')).toBeHidden();
+    await expect(page.locator('#mainContent > .controls-bar')).toBeHidden();
+    await expect(page.locator('#dutyRotaList')).toBeVisible();
+    await expect(page.locator('#workforceCoverage')).toBeVisible();
+    await expect(page.locator('#dutyReliefForm')).toBeVisible();
+    await expect(page.locator('#dutyExceptions')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.screenshot({
+      path: testInfo.outputPath(isMobile ? 'preview-mobile-duty-ops.png' : 'preview-desktop-duty-ops.png'),
+      fullPage: false,
+    });
+
+    await page.locator(isMobile ? '.mobile-nav [data-tab="hr"]' : 'aside [data-tab="hr"]').click();
+    await expect(page.locator('#tab-hr')).toBeVisible();
+    await expect(page.locator('#workspaceHero')).toBeHidden();
+    await expect(page.locator('#mainContent > .controls-bar')).toBeHidden();
+    await expect(page.locator('#hrStaffRows')).toBeVisible();
+    await expect(page.locator('#hrQualificationForm')).toBeVisible();
+    await expect(page.locator('#hrPolicyForm')).toBeVisible();
+    await expect(page.locator('#hrLeaveForm')).toBeVisible();
+    await expect(page.locator('#hrRotationForm')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.screenshot({
+      path: testInfo.outputPath(isMobile ? 'preview-mobile-hr.png' : 'preview-desktop-hr.png'),
+      fullPage: false,
+    });
+
     await page.locator('#logoutBtn').click();
     await expect(page.locator('#loginScreen')).toBeVisible();
     const sessionStatus = await page.evaluate(async () => {
