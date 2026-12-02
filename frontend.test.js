@@ -73,6 +73,7 @@ test('ShiftsRoute operations UI has one coherent stylesheet and unique navigatio
   const html = await readFile(new URL('./public/index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('./public/precision.css', import.meta.url), 'utf8');
   assert.ok(html.indexOf('href="/precision.css"') > html.lastIndexOf('</style>'));
+  assert.doesNotMatch(html, /href="\/premium\.css"/, 'obsolete premium stylesheet must not compete with the precision system');
   assert.ok(html.trimEnd().endsWith('</html>'));
   assert.doesNotMatch(html.slice(html.indexOf('</html>')), /<style/i);
   for (const tab of ['mine', 'myLeave', 'swaps', 'team', 'leave', 'staff', 'duty', 'hr']) {

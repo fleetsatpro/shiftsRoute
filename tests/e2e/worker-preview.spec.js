@@ -58,13 +58,24 @@ test.describe('real Worker + isolated D1 browser acceptance', () => {
           const rect = node.getBoundingClientRect();
           return { top: rect.top, bottom: rect.bottom };
         };
-        return { header: bounds('#app > header'), nav: bounds('.mobile-nav'), hero: bounds('#workspaceHero') };
+        return {
+          header: bounds('#app > header'),
+          nav: bounds('.mobile-nav'),
+          hero: bounds('#workspaceHero'),
+          heroHeight: document.querySelector('#workspaceHero').getBoundingClientRect().height,
+          themeWidth: document.querySelector('#themeSelect').getBoundingClientRect().width,
+          viewportWidth: window.innerWidth,
+          pageWidth: document.documentElement.scrollWidth,
+        };
       });
       expect(layout.header).not.toBeNull();
       expect(layout.nav).not.toBeNull();
       expect(layout.hero).not.toBeNull();
       expect(layout.nav.top).toBeGreaterThanOrEqual(layout.header.bottom - 1);
       expect(layout.hero.top).toBeGreaterThanOrEqual(layout.nav.bottom - 1);
+      expect(layout.heroHeight).toBeLessThanOrEqual(300);
+      expect(layout.themeWidth).toBeGreaterThanOrEqual(82);
+      expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
     }
 
     await page.evaluate(() => {

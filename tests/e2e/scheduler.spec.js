@@ -105,6 +105,8 @@ test('admin can sign in, navigate to staff management, and filter the directory 
         header: bounds('#app > header'),
         nav: bounds('.mobile-nav'),
         hero: bounds('#workspaceHero'),
+        heroHeight: document.querySelector('#workspaceHero').getBoundingClientRect().height,
+        themeWidth: document.querySelector('#themeSelect').getBoundingClientRect().width,
         pageWidth: document.documentElement.scrollWidth,
         viewportWidth: window.innerWidth,
       };
@@ -115,6 +117,8 @@ test('admin can sign in, navigate to staff management, and filter the directory 
     expect(Math.abs(layout.header.top)).toBeLessThanOrEqual(1);
     expect(layout.nav.top).toBeGreaterThanOrEqual(layout.header.bottom - 1);
     expect(layout.hero.top).toBeGreaterThanOrEqual(layout.nav.bottom - 1);
+    expect(layout.heroHeight).toBeLessThanOrEqual(300);
+    expect(layout.themeWidth).toBeGreaterThanOrEqual(82);
     expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
   }
 
