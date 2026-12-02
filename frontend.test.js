@@ -72,8 +72,8 @@ test('relief picker filters employees by their effective target-desk qualificati
 test('ShiftsRoute operations UI has one coherent stylesheet and unique navigation items', async () => {
   const html = await readFile(new URL('./public/index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('./public/precision.css', import.meta.url), 'utf8');
-  assert.equal((html.match(/<style\\b/gi) || []).length, 0, 'all application styles must live in the single cached stylesheet');
-  assert.equal((html.match(/href="\\/precision\\.css"/g) || []).length, 1, 'load exactly one application stylesheet');
+  assert.equal(html.includes('<style'), false, 'all application styles must live in the single cached stylesheet');
+  assert.equal(html.split('href="/precision.css"').length - 1, 1, 'load exactly one application stylesheet');
   assert.ok(html.indexOf('href="/precision.css"') > html.indexOf('<meta name="viewport"'));
   assert.doesNotMatch(html, /href="\/premium\.css"/, 'obsolete premium stylesheet must not compete with the precision system');
   assert.ok(html.trimEnd().endsWith('</html>'));
