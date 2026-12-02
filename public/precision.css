@@ -970,7 +970,7 @@ td.cross-team { background: color-mix(in srgb, var(--accent) 5%, transparent); }
   .modal input:not([type="checkbox"]):not([type="radio"]),
   .modal select,
   .modal textarea {
-    min-height: 44px;
+    min-height: 46px;
     font-size: 16px;
   }
   .leave-form label:has(input[type="checkbox"]) { min-height: 44px; }
