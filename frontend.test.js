@@ -72,7 +72,9 @@ test('relief picker filters employees by their effective target-desk qualificati
 test('ShiftsRoute operations UI has one coherent stylesheet and unique navigation items', async () => {
   const html = await readFile(new URL('./public/index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('./public/precision.css', import.meta.url), 'utf8');
-  assert.ok(html.indexOf('href="/precision.css"') > html.lastIndexOf('</style>'));
+  assert.equal((html.match(/<style\\b/gi) || []).length, 0, 'all application styles must live in the single cached stylesheet');
+  assert.equal((html.match(/href="\\/precision\\.css"/g) || []).length, 1, 'load exactly one application stylesheet');
+  assert.ok(html.indexOf('href="/precision.css"') > html.indexOf('<meta name="viewport"'));
   assert.doesNotMatch(html, /href="\/premium\.css"/, 'obsolete premium stylesheet must not compete with the precision system');
   assert.ok(html.trimEnd().endsWith('</html>'));
   assert.doesNotMatch(html.slice(html.indexOf('</html>')), /<style/i);
@@ -82,6 +84,7 @@ test('ShiftsRoute operations UI has one coherent stylesheet and unique navigatio
   assert.match(html, /aria-label="Workspace navigation"/);
   assert.match(html, /class="nav-icon"/);
   assert.match(html, /ShiftsRoute/);
+  assert.ok(css.includes('ShiftsRoute — complete application stylesheet'));
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(css, /:focus-visible/);
   assert.match(css, /max-height:\s*min\(45vh,\s*360px\)/);
