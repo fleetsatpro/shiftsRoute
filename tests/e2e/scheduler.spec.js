@@ -53,6 +53,22 @@ async function installIsolatedApi(page, role = 'admin') {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
       return;
     }
+    if (path === '/api/workforce/overview' && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ staff: [], qualifications: [], departments: [] }),
+      });
+      return;
+    }
+    if ([
+      '/api/workforce/duty-rota',
+      '/api/workforce/shift-exceptions',
+      '/api/workforce/relief-assignments',
+    ].includes(path) && method === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      return;
+    }
 
     await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   });
@@ -80,6 +96,7 @@ test('admin can sign in, navigate to staff management, and filter the directory 
 
   await expect(page.locator('#app')).toBeVisible();
   await expect(page.locator('#workspaceHero')).toBeVisible();
+  await expect(page.locator('#toastContainer .toast')).toHaveCount(0);
   await expect(page.locator('#workspaceTitle')).toHaveText('Every shift, accounted for.');
   await expect(page.locator('#heroDepartment')).toHaveText('ISOC');
   await expect(page.locator('#heroStaffCount')).toHaveText('3');
