@@ -74,6 +74,12 @@ body::before { display: none !important; }
   --blue: #9cc6f4;
 }
 
+/* Context-aware workspace framing: schedule controls live only on the roster workspace. */
+body[data-workspace]:not([data-workspace="team"]) #workspaceHero,
+body[data-workspace]:not([data-workspace="team"]) #mainContent > .controls-bar {
+  display: none !important;
+}
+
 /* Global chrome */
 header {
   height: 64px;
@@ -948,6 +954,32 @@ td.cross-team { background: color-mix(in srgb, var(--accent) 5%, transparent); }
   table.schedule th, table.schedule td { min-width: 32px; width: 32px; height: 34px; }
   table.schedule th.name-col, table.schedule td.name-col { min-width: 130px; width: 130px; }
   .empty-state { padding: 30px 14px; }
+  /* Stack the staff search/action toolbar deliberately; never let the primary action clip. */
+  #tab-staff .panel-header {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+  }
+  #tab-staff .panel-header h2 { align-self: flex-start; }
+  #tab-staff .panel-header .panel-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+  #tab-staff #staffSearch {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    box-sizing: border-box;
+  }
+  #tab-staff #addStaffBtn {
+    min-width: 88px;
+    white-space: nowrap;
+  }
   #toastContainer {
     top: auto;
     right: 12px;

@@ -93,5 +93,7 @@ test('ShiftsRoute operations UI has one coherent stylesheet and unique navigatio
 test('workspace document title follows the active role-safe tab', async () => {
   const app = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
   assert.match(app, /document\.title = `\$\{tabTitles\[tab\] \|\| 'Workforce'\} · ShiftsRoute`/);
+  assert.match(app, /document\.body\.dataset\.workspace = tab/);
   assert.match(app, /document\.title = 'Sign in · ShiftsRoute'/);
+  assert.match((await readFile(new URL('./public/precision.css', import.meta.url), 'utf8')), /body\[data-workspace\]:not\(\[data-workspace="team"\]\) #workspaceHero/);
 });

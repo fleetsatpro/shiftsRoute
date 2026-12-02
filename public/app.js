@@ -890,6 +890,7 @@ function setTab(tab) {
   if (['team', 'leave', 'staff', 'duty'].includes(tab) && !adminRole) return;
   if (tab === 'hr' && !(adminRole || hrRole)) return;
   state.activeTab = tab;
+  document.body.dataset.workspace = tab;
   const tabTitles = {
     mine: 'My Schedule', myLeave: 'My Leave', swaps: 'Shift Swaps',
     team: 'Team Grid', leave: 'Leave Manager', staff: 'Staff Manager',

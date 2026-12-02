@@ -169,7 +169,17 @@ test('admin can sign in, navigate to staff management, and filter the directory 
 
   await page.locator(isMobile ? '.mobile-nav [data-tab="staff"]' : 'aside [data-tab="staff"]').click();
   await expect(page.locator('#tab-staff')).toBeVisible();
+  await expect(page.locator('#workspaceHero')).toBeHidden();
+  await expect(page.locator('#mainContent > .controls-bar')).toBeHidden();
   await expect(page.locator('#staffTableBody tr')).toHaveCount(3);
+  const staffToolbar = await page.evaluate(() => {
+    const panel = document.querySelector('#tab-staff .panel-header').getBoundingClientRect();
+    const search = document.querySelector('#staffSearch').getBoundingClientRect();
+    const add = document.querySelector('#addStaffBtn').getBoundingClientRect();
+    return { panelRight: panel.right, searchRight: search.right, addLeft: add.left, addRight: add.right };
+  });
+  expect(staffToolbar.searchRight).toBeLessThanOrEqual(staffToolbar.addLeft + 1);
+  expect(staffToolbar.addRight).toBeLessThanOrEqual(staffToolbar.panelRight - 4);
 
   await page.locator('#staffSearch').fill('Night Controller');
   await expect(page.locator('#staffTableBody tr:visible')).toHaveCount(1);
