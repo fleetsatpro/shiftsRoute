@@ -47,3 +47,98 @@ export function buildCsv(assignments, month) {
   }
   return lines.join('\n');
 }
+
+
+const PRIOR_WORK_CODES = new Set(['D','N','DC','NC','T','FSA','MD','MN']);
+
+/**
+ * Summarise the most recent continuous work/rest run for a person.
+ * Rows may include assignments from more than one operational desk.
+ * The last work type is retained even when the latest dates are off-days.
+ */
+const ROTATION_WORK_CODES = new Set(['D','N','DC','NC','T','FSA','MD','MN']);
+
+/**
+ * Expand effective-dated anchored home rotations into actual work entries.
+ * Relief validation must account for work blocks even when no home roster
+ * has yet been generated for those dates.
+ */
+export function buildRotationWorkEntries(patterns = [], centerDate, beforeDays = 8, afterDays = 8) {
+  if (!isValidCalendarDate(centerDate)) return [];
+  const dayMs = 86400000;
+  const centerTs = Date.parse(centerDate + 'T00:00:00Z');
+  const before = Number.isFinite(Number(beforeDays)) ? Math.max(0, Math.floor(Number(beforeDays))) : 8;
+  const after = Number.isFinite(Number(afterDays)) ? Math.max(0, Math.floor(Number(afterDays))) : 8;
+  const startTs = centerTs - before * dayMs;
+  const endTs = centerTs + after * dayMs;
+  const orderedPatterns = [...(patterns || [])].sort((a, b) =>
+    String(b?.effective_from || '').localeCompare(String(a?.effective_from || ''))
+  );
+  // Select the newest effective pattern for every date, including O days.
+  // A newer rest day must shadow an older still-open work pattern.
+  const selectedByDate = new Map();
+
+  for (const pattern of orderedPatterns) {
+    let cycle;
+    try { cycle = JSON.parse(pattern?.cycle_codes_json || '[]'); } catch { continue; }
+    if (!Array.isArray(cycle) || cycle.length === 0) continue;
+    const anchorTs = Date.parse(String(pattern?.anchor_date || '') + 'T00:00:00Z');
+    if (!Number.isFinite(anchorTs)) continue;
+
+    for (let dateTs = startTs; dateTs <= endTs; dateTs += dayMs) {
+      const date = new Date(dateTs).toISOString().slice(0, 10);
+      if (pattern.effective_from && date < pattern.effective_from) continue;
+      if (pattern.effective_to && date > pattern.effective_to) continue;
+      if (selectedByDate.has(date)) continue;
+      const offset = Math.floor((dateTs - anchorTs) / dayMs);
+      const code = cycle[((offset % cycle.length) + cycle.length) % cycle.length];
+      selectedByDate.set(date, { date, code });
+    }
+  }
+
+  return [...selectedByDate.values()]
+    .filter(row => ROTATION_WORK_CODES.has(row.code))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function summarizePriorFinalStateRows(entries = []) {
+  const rows = (entries || [])
+    .filter(entry => typeof entry?.date === 'string')
+    .map(entry => ({
+      date: entry.date,
+      code: entry.code || entry.coverage_shift_code || entry.shift_code,
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (!rows.length) return null;
+
+  const lastWork = rows.find(row => PRIOR_WORK_CODES.has(row.code));
+  const lastShift = lastWork
+    ? (['N','NC','MN'].includes(lastWork.code) ? 'night' : 'day')
+    : null;
+
+  const latestIsWork = PRIOR_WORK_CODES.has(rows[0].code);
+  let consecutiveWork = 0;
+  let consecutiveRestDays = 0;
+  let previousDate = null;
+
+  for (const row of rows) {
+    if (previousDate) {
+      const gap = Math.round(
+        (Date.parse(previousDate + 'T00:00:00Z') - Date.parse(row.date + 'T00:00:00Z')) / 86400000
+      );
+      if (gap !== 1) break;
+    }
+
+    const isWork = PRIOR_WORK_CODES.has(row.code);
+    if (latestIsWork) {
+      if (!isWork) break;
+      consecutiveWork++;
+    } else {
+      if (isWork) break;
+      consecutiveRestDays++;
+    }
+    previousDate = row.date;
+  }
+
+  return { lastShift, consecutiveWork, consecutiveRestDays };
+}

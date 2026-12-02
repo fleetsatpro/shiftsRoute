@@ -68,6 +68,16 @@ test('the ordered D1 migration chain is present and contiguous', () => {
     '0006_workforce_operating_model.sql',
     '0007_reference_roster_relief.sql',
     '0008_non_negotiable_minimum_coverage.sql',
+    '0009_fatigue_aware_roster_rotation.sql',
+    '0010_manager_home_desk_relief.sql',
+    '0011_balanced_duty_ops_relief_cycle.sql',
+    '0012_relief_shortage_leave_accounting.sql',
+    '0013_normalize_sce_rotation_codes.sql',
+    '0014_patrick_isoc_day_relief_qualification.sql',
+    '0015_duty_ops_coverage_metadata_guard.sql',
+    '0016_rephase_sce_for_recovery_safe_relief.sql',
+    '0017_relief_target_shift_code_integrity.sql',
+    '0018_relief_update_requires_receiving_roster.sql',
   ]);
 });
 
@@ -93,4 +103,36 @@ test('hosted Worker preview E2E is enabled for same-repository PRs, not just PR 
   assert.match(workflow, /github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
   assert.doesNotMatch(workflow, /pull_request\.number == 1/);
   assert.match(workflow, /group: shiftsroute-worker-preview-e2e/);
+});
+
+
+test('production rollout for 0018 is explicitly gated, backed up, and post-verified', () => {
+  const workflow = read('./.github/workflows/ci.yml');
+  const start = workflow.indexOf('  production-release:');
+  const end = workflow.indexOf('  origin-gate-release:', start);
+  assert.ok(start >= 0 && end > start, 'production release workflow section must exist');
+  const release = workflow.slice(start, end);
+
+  assert.ok(release.includes('"release(production): shiftsRoute 0018'));
+  assert.match(release, /Confirm migrations 0009–0018 are the only pending production migrations/);
+  for (const migration of [
+    '0009_fatigue_aware_roster_rotation.sql',
+    '0010_manager_home_desk_relief.sql',
+    '0011_balanced_duty_ops_relief_cycle.sql',
+    '0012_relief_shortage_leave_accounting.sql',
+    '0013_normalize_sce_rotation_codes.sql',
+    '0014_patrick_isoc_day_relief_qualification.sql',
+    '0015_duty_ops_coverage_metadata_guard.sql',
+    '0016_rephase_sce_for_recovery_safe_relief.sql',
+    '0017_relief_target_shift_code_integrity.sql',
+    '0018_relief_update_requires_receiving_roster.sql',
+  ]) assert.ok(release.includes(migration), 'release preflight must enumerate ' + migration);
+
+  assert.ok(release.includes('shiftsroute-prod-pre-0018.sql'));
+  assert.match(release, /retention-days: 90/);
+  assert.match(release, /Apply production D1 migrations 0009–0018/);
+  assert.match(release, /assert_sql_pass/);
+  assert.ok(release.includes('Mozilla/5.0'));
+  assert.ok(release.includes('https://wsishifts.sonalit.com'));
+  assert.ok(release.includes('https://rocshift.sonalit.com'));
 });

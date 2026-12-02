@@ -325,7 +325,7 @@ test('unknown leave codes are rejected instead of being silently rewritten as ge
   }), /Unsupported leave code "UNKNOWN"/);
 });
 
-test('a locked rotation conflict is returned as a hard fixed-assignment conflict', () => {
+test('planned leave supersedes a generated rotation workday and leaves coverage to the audit', () => {
   const result = generateSchedule({
     month: '2026-12',
     department: { ...dept, day_min: 0, day_max: 0, night_min: 0, night_max: 0 },
@@ -336,9 +336,7 @@ test('a locked rotation conflict is returned as a hard fixed-assignment conflict
     },
   });
   assert.equal(result.assignments.alpha['2026-12-03'], 'SL');
-  assert.equal(result.fixedConflicts.length, 1);
-  assert.equal(result.fixedConflicts[0].source, 'rotation');
-  assert.equal(result.fixedConflicts[0].date, '2026-12-03');
+  assert.equal(result.fixedConflicts.length, 0);
 });
 
 
@@ -398,4 +396,156 @@ test('approved Field Supervisor assignment counts only against its recorded targ
   assert.ok(!result.coverageShortfalls.some(item => item.date === '2026-12-01' && item.shift_type === 'day'));
   assert.equal(result.assignmentMeta.field['2026-12-01'].coverage_department_id, 'ISOC');
   assert.equal(result.assignmentMeta.field['2026-12-01'].coverage_shift_code, 'D');
+});
+
+
+test('future locked assignments constrain earlier fixed assignments regardless of input order', () => {
+  const result = generateSchedule({
+    month: '2026-12',
+    department: { ...dept, day_min: 0, day_max: 0, night_min: 0, night_max: 0 },
+    staff: [{ id: 'alpha', can_day: 1, can_night: 1, min_recovery_days: 4 }],
+    fixedAssignments: { alpha: {
+      '2026-12-05': { shift_code: 'N', assignment_source: 'rotation' },
+      '2026-12-01': { shift_code: 'D', assignment_source: 'rotation' },
+    } },
+  });
+  assert.equal(result.fixedConflicts.length, 1);
+  assert.equal(result.fixedConflicts[0].date, '2026-12-01');
+});
+
+test('Duty Ops preassignments carry explicit receiving-desk coverage metadata', () => {
+  const result = generateSchedule({
+    month: '2026-12',
+    department: { ...dept, id: 'SCE', day_code: 'DC', night_code: 'NC', day_min: 0, day_max: 0, night_min: 0, night_max: 0 },
+    staff: [{ id: 'manager', role: 'duty_ops_manager', can_day: 1, can_night: 0, relief_only: 1 }],
+    preassignedAssignments: { '2026-12-01': 'manager' },
+  });
+  assert.equal(result.assignments.manager['2026-12-01'], 'DC');
+  assert.equal(result.assignmentMeta.manager['2026-12-01'].coverage_department_id, 'SCE');
+  assert.equal(result.assignmentMeta.manager['2026-12-01'].coverage_shift_code, 'DC');
+  assert.equal(result.assignmentMeta.manager['2026-12-01'].assignment_source, 'duty_ops');
+});
+
+test('four full recovery days are required between work blocks', () => {
+  const staff = [{ id: 'alpha', can_day: 1, can_night: 1, min_recovery_days: 4, max_consecutive_days: 5 }];
+  const department = { ...dept, day_min: 0, day_max: 0, night_min: 0, night_max: 0 };
+  const tooSoon = generateSchedule({
+    month: '2026-12', department, staff,
+    fixedAssignments: { alpha: {
+      '2026-12-01': { shift_code: 'D', assignment_source: 'rotation' },
+      '2026-12-05': { shift_code: 'N', assignment_source: 'rotation' },
+    } },
+  });
+  assert.equal(tooSoon.fixedConflicts.length, 1);
+  assert.equal(tooSoon.fixedConflicts[0].date, '2026-12-01');
+
+  const recovered = generateSchedule({
+    month: '2026-12', department, staff,
+    fixedAssignments: { alpha: {
+      '2026-12-01': { shift_code: 'D', assignment_source: 'rotation' },
+      '2026-12-06': { shift_code: 'N', assignment_source: 'rotation' },
+    } },
+  });
+  assert.equal(recovered.fixedConflicts.length, 0);
+  assert.equal(recovered.assignments.alpha['2026-12-06'], 'N');
+});
+
+test('day and night cannot be mixed inside one continuous work block', () => {
+  const result = generateSchedule({
+    month: '2026-12',
+    department: { ...dept, day_min: 0, day_max: 0, night_min: 0, night_max: 0 },
+    staff: [{ id: 'alpha', can_day: 1, can_night: 1, min_recovery_days: 4 }],
+    fixedAssignments: { alpha: {
+      '2026-12-01': { shift_code: 'D', assignment_source: 'rotation' },
+      '2026-12-02': { shift_code: 'N', assignment_source: 'rotation' },
+    } },
+  });
+  assert.equal(result.fixedConflicts.length, 1);
+  assert.equal(result.fixedConflicts[0].date, '2026-12-01');
+});
+
+test('month boundary carries through recovery already earned in prior month', () => {
+  const result = generateSchedule({
+    month: '2026-12',
+    department: { ...dept, day_min: 0, day_max: 0, night_min: 0, night_max: 0 },
+    staff: [{ id: 'alpha', can_day: 1, can_night: 1, min_recovery_days: 4 }],
+    priorFinalState: { alpha: { lastShift: 'night', consecutiveWork: 0, consecutiveRestDays: 3 } },
+    fixedAssignments: { alpha: {
+      '2026-12-02': { shift_code: 'D', assignment_source: 'rotation' },
+    } },
+  });
+  assert.equal(result.fixedConflicts.length, 0);
+  assert.equal(result.assignments.alpha['2026-12-02'], 'D');
+});
+
+test('month boundary blocks work when prior rest is shorter than the minimum', () => {
+  const result = generateSchedule({
+    month: '2026-12',
+    department: { ...dept, day_min: 0, day_max: 0, night_min: 0, night_max: 0 },
+    staff: [{ id: 'alpha', can_day: 1, can_night: 1, min_recovery_days: 4 }],
+    priorFinalState: { alpha: { lastShift: 'night', consecutiveWork: 0, consecutiveRestDays: 2 } },
+    fixedAssignments: { alpha: {
+      '2026-12-01': { shift_code: 'D', assignment_source: 'rotation' },
+    } },
+  });
+  assert.equal(result.fixedConflicts.length, 1);
+});
+
+test('staggered ISOC pattern guarantees three days and three nights throughout its cycle', () => {
+  const standard='DDDDDOOOONNNNNOOOO';
+  const reduced='DDDDOOOOONNNNOOOOO';
+  const phases=[[2,standard],[4,standard],[5,standard],[12,standard],[13,standard],[9,reduced],[0,standard],[7,standard],[10,standard],[15,standard],[17,standard]];
+  const cycles=phases.map(([phase,base])=>Array.from({length:base.length},(_,i)=>base[(i-phase+base.length)%base.length]));
+  for(let day=0;day<18;day++){
+    const codes=cycles.map(cycle=>cycle[day]);
+    assert.equal(codes.filter(code=>code==='D').length,3);
+    assert.equal(codes.filter(code=>code==='N').length,3);
+  }
+});
+
+test('rephased SCE cycles use desk-native codes, preserve 1DC/1NC daily and put Chebet on the final day of her 23 December block', () => {
+  const base='DDDDDOOOOONNNNNOOOOO';
+  const phases=[18,3,8,13];
+  const cycles=phases.map(phase=>Array.from({length:base.length},(_,i)=>base[(i-phase+base.length)%base.length]));
+  for(let day=0;day<20;day++){
+    const codes=cycles.map(cycle=>cycle[day]==='D'?'DC':cycle[day]==='N'?'NC':'O');
+    assert.equal(codes.filter(code=>code==='DC').length,1);
+    assert.equal(codes.filter(code=>code==='NC').length,1);
+    assert.ok(codes.every(code=>['DC','NC','O'].includes(code)));
+  }
+  assert.equal(cycles[0][2], 'D', 'Chebet is rostered DC on 23 December');
+  assert.deepEqual(cycles[0].slice(3,8), ['O','O','O','O','O'],
+    'Chebet receives five full recovery days after 23 December');
+});
+
+test('36-day complementary Duty Ops cycles provide one primary manager per date and a safe relief window for each manager', () => {
+  const hilda='DDDDOOOODDDDDOOOOODDDDDOOOODDDDOOOOO';
+  const hildaCycle=[...hilda].map(code=>code==='D'?'MD':'O');
+  const patrickCycle=hildaCycle.map(code=>code==='MD'?'O':'MD');
+  assert.equal(hildaCycle.length,36);
+  assert.equal(patrickCycle.length,36);
+  for(let day=0;day<36;day++){
+    assert.equal(Number(hildaCycle[day]==='MD')+Number(patrickCycle[day]==='MD'),1);
+  }
+  const maxRun=cycle=>{
+    const extended=[...cycle,...cycle.slice(0,5)];
+    let best=0,run=0,last=null;
+    for(const code of extended){if(code===last)run++;else{run=1;last=code;}best=Math.max(best,run);}
+    return best;
+  };
+  const reliefWindows=cycle=>{
+    const dates=[];
+    for(let day=0;day<36;day++){
+      const priorFour=Array.from({length:4},(_,k)=>cycle[(day-k-1+36)%36]);
+      const nextFour=Array.from({length:4},(_,k)=>cycle[(day+k+1)%36]);
+      const dayAfterBlock=cycle[(day+5)%36];
+      if(cycle[day]==='O'&&priorFour.every(code=>code==='O')
+        &&nextFour.every(code=>code==='MD')&&dayAfterBlock==='O')dates.push(day+1);
+    }
+    return dates;
+  };
+  assert.ok(maxRun(hildaCycle)<=5);
+  assert.ok(maxRun(patrickCycle)<=5);
+  assert.deepEqual(reliefWindows(hildaCycle),[36]);
+  assert.deepEqual(reliefWindows(patrickCycle),[23]);
 });

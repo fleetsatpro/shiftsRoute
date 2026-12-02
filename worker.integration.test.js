@@ -114,6 +114,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       mercy: 'local-mercy-enrollment-code',
       'mercy-dorice': 'local-mercy-dorice-enrollment-code',
       'clinton-juma': 'local-clinton-enrollment-code',
+      wayne: 'local-wayne-enrollment-code',
       joan: 'local-joan-enrollment-code',
     };
     const enrollmentUpdates = Object.entries(enrollmentCodes).map(([id, code]) =>
@@ -227,7 +228,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       "INSERT INTO shift_assignments (id,schedule_id,staff_id,date,shift_code,is_manual_override) " +
       "SELECT 'prior-off-' || staff.id || '-' || days.n,'prior-off-only',staff.id," +
       "'2026-11-' || printf('%02d',days.n),'O',0 FROM staff CROSS JOIN days " +
-      "WHERE staff.id IN ('hilda','mukasa');"
+      "WHERE staff.id IN ('hilda','patrick');"
     ], persistDir);
 
     const rotaGenerate = await fetch(baseUrl + '/api/workforce/duty-rota/generate', {
@@ -243,8 +244,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     const rotaRows = await rotaResponse.json();
     assert.equal(rotaRows.length, 31);
     assert.ok(rotaRows.every(row => row.manager_staff_id && row.status === 'assigned'));
-    assert.ok(rotaRows.some(row => row.coverage_department_id === 'ISOC'));
-    assert.ok(rotaRows.some(row => row.coverage_department_id === 'SCE'));
+    assert.ok(rotaRows.every(row => row.coverage_department_id === 'SCE'),
+      'the primary Duty Ops rota supplies SCE day cover; ISOC is maintained by its own 3D/3N rotation');
+    assert.deepEqual(new Set(rotaRows.map(row => row.manager_staff_id)), new Set(['hilda','patrick']));
 
     const malformedManualRota = await fetch(baseUrl + '/api/workforce/duty-rota', {
       method: 'POST', headers: { cookie: griffinCookie, 'content-type': 'application/json' },
@@ -253,10 +255,14 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(malformedManualRota.status, 400, await malformedManualRota.clone().text());
     const validManualRota = await fetch(baseUrl + '/api/workforce/duty-rota', {
       method: 'POST', headers: { cookie: griffinCookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ duty_date: '2027-01-02', manager_staff_id: 'hilda', assignment_type: 'floating', reason: 'Valid manual coverage regression test' }),
+      body: JSON.stringify({
+        duty_date: '2027-01-02', manager_staff_id: 'patrick',
+        assignment_type: 'team_cover', coverage_department_id: 'SCE',
+        reason: 'Pattern-authorised primary SCE day cover',
+      }),
     });
     assert.equal(validManualRota.status, 201, await validManualRota.clone().text());
-    for (const managerId of ['hilda','mukasa']) {
+    for (const managerId of ['hilda','patrick']) {
       let streak = 0;
       for (const row of rotaRows) {
         if (row.manager_staff_id === managerId) streak++;
@@ -281,6 +287,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(protectedSuperior.status, 403);
 
     const mercyCookie = await enrollAccount('mercy', '624812', enrollmentCodes.mercy);
+    const wayneCookie = await enrollAccount('wayne', '624815', enrollmentCodes.wayne);
+    const wayneProfile = await (await fetch(baseUrl + '/api/auth/me', { headers: { cookie: wayneCookie } })).json();
+    assert.equal(wayneProfile.role, 'technical_assistant');
     const mercyProfile = await (await fetch(baseUrl + '/api/auth/me', { headers: { cookie: mercyCookie } })).json();
     assert.equal(mercyProfile.role, 'hr');
     const hrDirectory = await fetch(baseUrl + '/api/hr/staff', { headers: { cookie: mercyCookie } });
@@ -296,6 +305,9 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'benson' && q.department_id === 'SCE' && q.relief_only === 1));
     assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'joan' && q.department_id === 'SCE' && q.relief_only === 1));
     assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'wayne' && q.department_id === 'SCE' && q.relief_only === 1));
+    assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'patrick' && q.department_id === 'ISOC'
+      && q.can_day === 1 && q.can_night === 0 && q.relief_only === 1),
+    'Patrick may cover a verified ISOC day shortage only as approved relief');
     assert.ok(overviewPayload.qualifications.some(q => q.staff_id === 'mercy-dorice' && q.department_id === 'SCE' && q.relief_only === 1));
     const clintonQualification = overviewPayload.qualifications.filter(q => q.staff_id === 'clinton-juma');
     assert.deepEqual(new Set(clintonQualification.map(q => q.department_id)), new Set(['ISOC','SCE']));
@@ -320,6 +332,105 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     };
     const initialSce = await generateDepartment('SCE');
     const initialIsoc = await generateDepartment('ISOC');
+
+    const coverageCount = (schedule, date, code, departmentId, excludeManagers = false) =>
+      schedule.assignments.filter(row => {
+        const target = row.coverage_department_id || row.department_id;
+        const effectiveCode = row.coverage_shift_code || row.shift_code;
+        return row.date === date && target === departmentId && effectiveCode === code
+          && !['O','L','PL','ML','SL'].includes(row.shift_code)
+          && (!excludeManagers || row.role !== 'duty_ops_manager');
+      }).length;
+    for (let day=1;day<=31;day++) {
+      const date='2026-12-'+String(day).padStart(2,'0');
+      assert.equal(coverageCount(initialIsoc,date,'D','ISOC'),3,
+        date+' must retain exactly three ISOC day controllers');
+      assert.equal(coverageCount(initialIsoc,date,'N','ISOC'),3,
+        date+' must retain exactly three ISOC night controllers');
+      assert.equal(coverageCount(initialSce,date,'DC','SCE',true),1,
+        date+' must have one independent SCE day controller');
+      assert.equal(coverageCount(initialSce,date,'NC','SCE'),1,
+        date+' must have one independent SCE night controller');
+      assert.equal(coverageCount(initialSce,date,'DC','SCE'),2,
+        date+' must have one additional primary Duty Ops day cover');
+    }
+
+    // 23 December is Patrick's safe second-manager relief opportunity:
+    // four full off days (19–22 Dec) follow his 14–18 Dec primary block,
+    // then the 23 Dec relief sits immediately before his 24–27 Dec primary block.
+    // Hilda remains on primary day duty; Patrick is the second manager only if
+    // a real SCE day shortage is recorded.
+    const managerReliefDate = '2026-12-23';
+
+    const noShortageManagerRelief = await fetch(baseUrl + '/api/workforce/relief-assignments', {
+      method: 'POST',
+      headers: { cookie: hildaCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'patrick', duty_date: managerReliefDate, target_department_id: 'SCE',
+        shift_code: 'DC', display_code: 'DC',
+        reason: 'Check whether a second Duty Ops Manager is justified by a real SCE shortage',
+      }),
+    });
+    assert.equal(noShortageManagerRelief.status, 409, await noShortageManagerRelief.clone().text());
+    assert.match((await noShortageManagerRelief.json()).error, /already meets its minimum/i);
+
+    // Chebet is the single core SCE day controller on 21 December. Approved
+    // leave reduces actual coverage to one; Hilda remains the primary manager.
+    const chebetAbsence = await fetch(baseUrl + '/api/leave', {
+      method: 'POST',
+      headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'chebet', date: managerReliefDate, status: 'approved', leave_type: 'SL',
+      }),
+    });
+    assert.equal(chebetAbsence.status, 201, await chebetAbsence.clone().text());
+
+    const patrickManagerRelief = await fetch(baseUrl + '/api/workforce/relief-assignments', {
+      method: 'POST',
+      headers: { cookie: hildaCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'patrick', duty_date: managerReliefDate, target_department_id: 'SCE',
+        shift_code: 'DC', display_code: 'DC',
+        reason: 'Chebet absent; Patrick is second manager filling the verified SCE day shortage',
+      }),
+    });
+    assert.equal(patrickManagerRelief.status, 201, await patrickManagerRelief.clone().text());
+    const patrickReliefRecord = await patrickManagerRelief.json();
+    const patrickReliefApproval = await fetch(baseUrl + '/api/workforce/relief-assignments/' + patrickReliefRecord.id, {
+      method: 'PATCH',
+      headers: { cookie: griffinCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'approved' }),
+    });
+    assert.equal(patrickReliefApproval.status, 200, await patrickReliefApproval.clone().text());
+
+    const managerRelievedSce = await generateDepartment('SCE');
+    const primaryManagerRow = managerRelievedSce.assignments.find(row =>
+      row.staff_id === 'hilda' && row.date === managerReliefDate && row.shift_code === 'DC'
+      && row.coverage_department_id === 'SCE' && row.coverage_shift_code === 'DC'
+      && row.assignment_source === 'duty_ops');
+    assert.ok(primaryManagerRow, 'Hilda remains the single primary SCE Duty Ops Manager');
+    const patrickSceReliefRow = managerRelievedSce.assignments.find(row =>
+      row.staff_id === 'patrick' && row.date === managerReliefDate && row.shift_code === 'DC'
+      && row.coverage_department_id === 'SCE' && row.coverage_shift_code === 'DC'
+      && row.assignment_source === 'relief');
+    assert.ok(patrickSceReliefRow,
+      'Patrick appears as the second manager only through the approved shortage-relief record');
+    const managerDayRows = managerRelievedSce.assignments.filter(row =>
+      row.date === managerReliefDate && row.coverage_department_id === 'SCE'
+      && (row.coverage_shift_code || row.shift_code) === 'DC'
+      && !['O','L','PL','ML','SL'].includes(row.shift_code));
+    assert.equal(managerDayRows.length, 2,
+      'the SCE day shift has exactly one primary manager plus one approved reliever');
+
+    const updatedDutyRotaResponse = await fetch(baseUrl + '/api/workforce/duty-rota?month=2026-12', {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(updatedDutyRotaResponse.status, 200);
+    const updatedDutyRota = await updatedDutyRotaResponse.json();
+    const primaryDuty = updatedDutyRota.find(row => row.duty_date === managerReliefDate);
+    assert.equal(primaryDuty?.status, 'assigned');
+    assert.equal(primaryDuty?.manager_staff_id, 'hilda',
+      'Patrick’s relief does not replace Hilda’s primary manager assignment');
     for (const [schedule, departmentId] of [[initialSce, 'SCE'], [initialIsoc, 'ISOC']]) {
       for (const row of schedule.assignments.filter(item => item.role === 'duty_ops_manager' && item.shift_code !== 'O')) {
         assert.ok(rotaRows.some(duty => duty.manager_staff_id === row.staff_id
@@ -332,115 +443,115 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.ok(!initialIsoc.assignments.some(row => row.staff_id === 'murad'),
       'SCE staff must not be used as a routine ISOC fallback');
 
-    const griffinSceByDate = new Map(initialSce.assignments
-      .filter(row => row.staff_id === 'griffin').map(row => [row.date, row.shift_code]));
-    const griffinSceOffDates = new Set([...griffinSceByDate]
-      .filter(([, code]) => code === 'O').map(([date]) => date));
-    const isocDayCoverage = new Map();
-    for (const row of initialIsoc.assignments) {
-      const coveredCode = row.coverage_shift_code || row.shift_code;
-      const targetDesk = row.coverage_department_id || row.department_id;
-      if (targetDesk !== 'ISOC' || coveredCode !== 'D' || ['O','L','PL','ML','SL'].includes(row.shift_code)) continue;
-      isocDayCoverage.set(row.date, (isocDayCoverage.get(row.date) || 0) + 1);
-    }
-    const fullIsocDayDates = [...isocDayCoverage]
-      .filter(([, count]) => count >= 3).map(([date]) => date);
-    const isWorkCode = code => ['D','N','DC','NC','T','FSA'].includes(code);
-    const validReliefDates = fullIsocDayDates.filter(date => {
-      if (!griffinSceOffDates.has(date)) return false;
-      const previousDate = new Date(Date.parse(date + 'T00:00:00Z') - 86400000).toISOString().slice(0,10);
-      const previousCode = griffinSceByDate.get(previousDate);
-      if (['N','NC'].includes(previousCode)) return false;
-      let before = 0, after = 0;
-      for (let offset=1; offset<=7; offset++) {
-        const prior = new Date(Date.parse(date + 'T00:00:00Z') - offset*86400000).toISOString().slice(0,10);
-        if (!isWorkCode(griffinSceByDate.get(prior))) break;
-        before++;
-      }
-      for (let offset=1; offset<=7; offset++) {
-        const next = new Date(Date.parse(date + 'T00:00:00Z') + offset*86400000).toISOString().slice(0,10);
-        if (!isWorkCode(griffinSceByDate.get(next))) break;
-        after++;
-      }
-      return before + 1 + after <= 5;
-    });
-    const reliefDate = validReliefDates[0];
-    const deniedDate = validReliefDates.find(date => date !== reliefDate);
-    assert.ok(reliefDate, 'fixture needs an actual ISOC day shortage candidate that respects Griffin’s rest and work-streak limits');
-    assert.ok(deniedDate, 'fixture needs a second full-coverage day for the no-shortage denial');
+    assert.ok(!initialSce.assignments.some(row => row.staff_id === 'wayne'),
+      'Wayne must not appear in the ordinary SCE controller rota');
+    assert.ok(!initialIsoc.assignments.some(row => row.staff_id === 'wayne'),
+      'Wayne must not appear in the ordinary ISOC controller rota');
 
-    const requestRelief = (cookie, staff_id, duty_date, {
-      target_department_id = 'ISOC', shift_code = 'D', display_code = shift_code,
-    } = {}) => fetch(baseUrl + '/api/workforce/relief-assignments', {
-      method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    // Griffin is the only core SCE day controller on 8 December and it is the
+    // final day of his five-day day block. Patrick is the primary Duty Ops
+    // Manager that day. Wayne is not rostered as a controller; he can only
+    // appear after a real absence and an approved cross-desk relief record.
+    const wayneReliefDate = '2026-12-08';
+    const griffinSceDay = initialSce.assignments.find(row =>
+      row.staff_id === 'griffin' && row.date === wayneReliefDate && row.shift_code === 'DC');
+    assert.ok(griffinSceDay, 'fixture requires Griffin as the core SCE day controller on 8 December');
+    const primaryManagerDec8 = rotaRows.find(row => row.duty_date === wayneReliefDate);
+    assert.equal(primaryManagerDec8?.manager_staff_id, 'patrick');
+
+    const noShortageWayneRequest = await fetch(baseUrl + '/api/workforce/relief-assignments', {
+      method: 'POST',
+      headers: { cookie: hildaCookie, 'content-type': 'application/json' },
       body: JSON.stringify({
-        staff_id, duty_date, target_department_id, shift_code, display_code,
-        reason: 'Unexpected absence reduced desk staffing below its required minimum',
+        staff_id: 'wayne', duty_date: wayneReliefDate, target_department_id: 'SCE',
+        shift_code: 'DC', display_code: 'DC',
+        reason: 'Check that Technical Assistant relief is blocked while SCE is fully covered',
       }),
     });
-    const noShortage = await requestRelief(hildaCookie, 'griffin', deniedDate, { target_department_id: 'ISOC', shift_code: 'D' });
-    assert.equal(noShortage.status, 409, await noShortage.clone().text());
-    assert.match((await noShortage.json()).error, /already meets its minimum/i);
+    assert.equal(noShortageWayneRequest.status, 409, await noShortageWayneRequest.clone().text());
+    assert.match((await noShortageWayneRequest.json()).error, /already meets its minimum/i);
 
-    // Record a genuine last-minute absence through the HR leave workflow.
-    // The schedule still shows the pre-absence shift; shortage verification
-    // must subtract approved leave rather than mutating a locked roster row.
-    const absentIsocWorker = initialIsoc.assignments.find(row =>
-      row.date === reliefDate && row.shift_code === 'D' && row.staff_id !== 'griffin');
-    assert.ok(absentIsocWorker, 'fixture needs a primary ISOC day worker who can be marked absent');
-    const lastMinuteLeave = await fetch(baseUrl + '/api/leave', {
-      method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ staff_id: absentIsocWorker.staff_id, date: reliefDate, status: 'approved', leave_type: 'SL' }),
+    // Approved leave on the last day of Griffin's block is followed by five
+    // full recovery days; the schedule must not pull him back in on 9–13 Dec.
+    const griffinAbsence = await fetch(baseUrl + '/api/leave', {
+      method: 'POST',
+      headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'griffin', date: wayneReliefDate, status: 'approved', leave_type: 'SL',
+      }),
     });
-    assert.equal(lastMinuteLeave.status, 201, await lastMinuteLeave.clone().text());
-    const reliefRequest = await requestRelief(hildaCookie, 'griffin', reliefDate, { target_department_id: 'ISOC', shift_code: 'D' });
-    assert.equal(reliefRequest.status, 201, await reliefRequest.clone().text());
-    const requested = await reliefRequest.json();
+    assert.equal(griffinAbsence.status, 201, await griffinAbsence.clone().text());
+
+    const wayneReliefRequest = await fetch(baseUrl + '/api/workforce/relief-assignments', {
+      method: 'POST',
+      headers: { cookie: hildaCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: 'wayne', duty_date: wayneReliefDate, target_department_id: 'SCE',
+        shift_code: 'DC', display_code: 'DC',
+        reason: 'Griffin absent; Technical Assistant cross-relieves verified SCE day shortage',
+      }),
+    });
+    assert.equal(wayneReliefRequest.status, 201, await wayneReliefRequest.clone().text());
+    const wayneReliefRecord = await wayneReliefRequest.json();
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE workforce_relief_assignments SET status='approved',reviewed_by=requested_by,reviewed_at=CURRENT_TIMESTAMP WHERE id='" + requested.id + "';"
+      "UPDATE workforce_relief_assignments SET status='approved',reviewed_by=requested_by,reviewed_at=CURRENT_TIMESTAMP WHERE id='" + wayneReliefRecord.id + "';"
     ], persistDir), /Relief approval requires a different/i);
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE workforce_relief_assignments SET status='approved',reviewed_by='mercy',reviewed_at=CURRENT_TIMESTAMP WHERE id='" + requested.id + "';"
+      "UPDATE workforce_relief_assignments SET status='approved',reviewed_by='mercy',reviewed_at=CURRENT_TIMESTAMP WHERE id='" + wayneReliefRecord.id + "';"
     ], persistDir), /active reviewer with exceptions\.approve/i);
-    const selfApproval = await fetch(baseUrl + '/api/workforce/relief-assignments/' + requested.id, {
-      method: 'PATCH', headers: { cookie: hildaCookie, 'content-type': 'application/json' },
+
+    const selfApproval = await fetch(baseUrl + '/api/workforce/relief-assignments/' + wayneReliefRecord.id, {
+      method: 'PATCH',
+      headers: { cookie: hildaCookie, 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'approved' }),
     });
     assert.equal(selfApproval.status, 403);
-    const pendingHomeRoster = await generateDepartment('SCE');
-    assert.equal(pendingHomeRoster.assignments.find(row => row.staff_id === 'griffin' && row.date === reliefDate)?.shift_code, 'O',
-      'a pending cross-team deployment must reserve the source employee’s home-roster date');
-    const approval = await fetch(baseUrl + '/api/workforce/relief-assignments/' + requested.id, {
-      method: 'PATCH', headers: { cookie: griffinCookie, 'content-type': 'application/json' },
+    const wrongDisplay = "UPDATE workforce_relief_assignments SET display_code='FSA' WHERE id='" + wayneReliefRecord.id + "';";
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',wrongDisplay],persistDir),
+      /FSA display is restricted to an authorised Field Supervisor/i);
+    const wrongTargetCode = "UPDATE workforce_relief_assignments SET shift_code='D',display_code='D' WHERE id='" + wayneReliefRecord.id + "';";
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',wrongTargetCode],persistDir),
+      /Relief shift code does not belong to the receiving desk/i);
+    const wrongDate = "UPDATE workforce_relief_assignments SET duty_date='2027-01-01' WHERE id='" + wayneReliefRecord.id + "';";
+    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',wrongDate],persistDir),
+      /Generate the receiving desk roster before requesting relief/i);
+
+    const approveWayne = await fetch(baseUrl + '/api/workforce/relief-assignments/' + wayneReliefRecord.id, {
+      method: 'PATCH',
+      headers: { cookie: griffinCookie, 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'approved' }),
     });
-    assert.equal(approval.status, 200, await approval.clone().text());
-    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE workforce_relief_assignments SET display_code='FSA' WHERE id='" + requested.id + "';"
-    ], persistDir), /FSA display is restricted to an authorised Field Supervisor/i);
-    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE workforce_relief_assignments SET staff_id='mercy' WHERE id='" + requested.id + "';"
-    ], persistDir), /Only active, eligible cross-desk controllers or Field Supervisors/i);
-    // Direct D1 updates must not retarget an active relief reservation to a
-    // shift the receiving desk does not operate or to a month with no baseline.
-    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE workforce_relief_assignments SET shift_code='DC',display_code='DC' WHERE id='" + requested.id + "';"
-    ], persistDir), /Relief shift code does not belong to the receiving desk/i);
-    assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE workforce_relief_assignments SET duty_date='2027-01-01' WHERE id='" + requested.id + "';"
-    ], persistDir), /Generate the receiving desk roster before requesting relief/i);
+    assert.equal(approveWayne.status, 200, await approveWayne.clone().text());
 
-    const isocWithGriffinRelief = await generateDepartment('ISOC');
-    const sceWithGriffinRelief = await generateDepartment('SCE');
-    const targetRow = isocWithGriffinRelief.assignments.find(row => row.staff_id === 'griffin' && row.date === reliefDate);
-    assert.ok(targetRow, 'approved SCE-to-ISOC relief must appear in the receiving roster');
-    assert.equal(targetRow.shift_code, 'D');
-    assert.equal(targetRow.coverage_department_id, 'ISOC');
-    assert.equal(targetRow.coverage_shift_code, 'D');
-    const homeRow = sceWithGriffinRelief.assignments.find(row => row.staff_id === 'griffin' && row.date === reliefDate);
-    assert.ok(homeRow, 'the source roster must show the person was deployed elsewhere');
-    assert.equal(homeRow.coverage_department_id, 'ISOC');
+    const sceWithWayneRelief = await generateDepartment('SCE');
+    const wayneTargetRow = sceWithWayneRelief.assignments.find(row =>
+      row.staff_id === 'wayne' && row.date === wayneReliefDate && row.shift_code === 'DC'
+      && row.coverage_department_id === 'SCE' && row.coverage_shift_code === 'DC'
+      && row.assignment_source === 'relief' && row.role === 'technical_assistant');
+    assert.ok(wayneTargetRow,
+      'Wayne appears on SCE only as the approved Technical Assistant cross-desk reliever');
+    const sCEdayRows = sceWithWayneRelief.assignments.filter(row =>
+      row.date === wayneReliefDate && row.coverage_department_id === 'SCE'
+      && (row.coverage_shift_code || row.shift_code) === 'DC'
+      && !['O','L','PL','ML','SL'].includes(row.shift_code));
+    assert.equal(sCEdayRows.length, 2,
+      'Patrick remains primary and Wayne fills exactly the absent core day position');
 
+    const isocWithWayneRelief = await generateDepartment('ISOC');
+    const wayneHomeRow = isocWithWayneRelief.assignments.find(row =>
+      row.staff_id === 'wayne' && row.date === wayneReliefDate && row.coverage_department_id === 'SCE'
+      && row.coverage_shift_code === 'DC' && row.assignment_source === 'relief');
+    assert.ok(wayneHomeRow,
+      'Wayne’s home-department roster records that he was deployed to SCE');
+
+    const wayneRosterResponse = await fetch(baseUrl + '/api/workforce/my-roster?month=2026-12', {
+      headers: { cookie: wayneCookie },
+    });
+    assert.equal(wayneRosterResponse.status, 200, await wayneRosterResponse.clone().text());
+    const wayneRoster = await wayneRosterResponse.json();
+    assert.equal(wayneRoster.my_shifts[wayneReliefDate], 'DC');
+    assert.equal(wayneRoster.my_shift_details[wayneReliefDate].coverage_department_id, 'SCE',
+      "Wayne's own roster shows the approved SCE cross-desk deployment");
     // Clinton's approved FSA assignment must be visible in his own staff scope.
     const clintonCookie = await enrollAccount('clinton-juma', '624813', enrollmentCodes['clinton-juma']);
     const clintonEmptyRoster = await fetch(baseUrl + '/api/workforce/my-roster?month=2026-12', { headers: { cookie: clintonCookie } });
@@ -451,11 +562,21 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     });
     assert.equal(unassignedReliefOnlySchedule.status, 404,
       'a relief-only qualification alone must not unlock another desk’s roster view');
-    const clintonDate = [...new Set(isocWithGriffinRelief.assignments
-      .filter(row => row.department_id === 'ISOC' && row.shift_code === 'D' && row.date !== reliefDate)
+    const requestRelief = (cookie, staff_id, duty_date, {
+      target_department_id = 'ISOC', shift_code = 'D', display_code = shift_code,
+    } = {}) => fetch(baseUrl + '/api/workforce/relief-assignments', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id, duty_date, target_department_id, shift_code, display_code,
+        reason: 'An unexpected absence has reduced the receiving desk below its required minimum',
+      }),
+    });
+    const clintonDate = [...new Set(isocWithWayneRelief.assignments
+      .filter(row => row.department_id === 'ISOC' && row.shift_code === 'D' && row.date !== wayneReliefDate)
       .map(row => row.date))][0];
     assert.ok(clintonDate, 'fixture needs a second ISOC day shift');
-    const absentClintonDateWorker = isocWithGriffinRelief.assignments.find(row =>
+    const absentClintonDateWorker = isocWithWayneRelief.assignments.find(row =>
       row.date === clintonDate && row.shift_code === 'D' && row.staff_id !== 'clinton-juma');
     assert.ok(absentClintonDateWorker, 'fixture needs an ISOC day worker for the Field Supervisor shortage scenario');
     const clintonDateLeave = await fetch(baseUrl + '/api/leave', {
@@ -498,15 +619,23 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(clintonData.my_shift_details[clintonDate].coverage_shift_code, 'D');
 
     // The same Field Supervisor can also relieve SCE/SCM on night duty.
-    const sceNightDate = [...new Set(sceWithGriffinRelief.assignments
+    const sceNightDate = [...new Set(sceWithWayneRelief.assignments
       .filter(row => row.department_id === 'SCE' && row.shift_code === 'NC')
       .map(row => row.date))]
       .find(date => Math.abs(Date.parse(date + 'T00:00:00Z') - Date.parse(clintonDate + 'T00:00:00Z')) > 2 * 86400000);
     assert.ok(sceNightDate, 'fixture needs a second SCE night shift outside the first FSA deployment window');
-    wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE shift_assignments SET shift_code='O' WHERE schedule_id='" + sceWithGriffinRelief.id +
-      "' AND date='" + sceNightDate + "' AND shift_code='NC';"
-    ], persistDir);
+    const absentSceNightWorker = sceWithWayneRelief.assignments.find(row =>
+      row.date === sceNightDate && row.shift_code === 'NC' && row.department_id === 'SCE');
+    assert.ok(absentSceNightWorker, 'fixture needs the actual SCE night controller who is absent');
+    const sceNightLeave = await fetch(baseUrl + '/api/leave', {
+      method: 'POST',
+      headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: absentSceNightWorker.staff_id, date: sceNightDate,
+        status: 'approved', leave_type: 'SL',
+      }),
+    });
+    assert.equal(sceNightLeave.status, 201, await sceNightLeave.clone().text());
     const sceNightRequest = await requestRelief(hildaCookie, 'clinton-juma', sceNightDate, {
       target_department_id: 'SCE', shift_code: 'NC', display_code: 'FSA',
     });
@@ -560,19 +689,33 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
       body: JSON.stringify({ staff_id: 'mercy-dorice', date: trainingDate, marker_code: 'T', reason: 'New ISOC controller induction with assigned supervisor' }),
     });
-    assert.equal(trainee.status, 201, await trainee.clone().text());
+    assert.equal(trainee.status, 409, await trainee.clone().text());
+    assert.match((await trainee.json()).error, /consecutive full days off|day and night assignments/i,
+      'a training day must not consume a protected recovery day or create day-to-night adjacency');
+
+    const persistedDoriceLeave = await fetch(baseUrl + '/api/leave?staff_id=mercy-dorice&month=2026-12', {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(persistedDoriceLeave.status, 200);
+    const persistedDoriceRows = await persistedDoriceLeave.json();
+    for (const [date,type] of [[paternityDate,'PL'],[maternityDate,'ML'],[sickDate,'SL']]) {
+      assert.ok(persistedDoriceRows.some(row =>
+        row.date === date && row.status === 'approved' && row.leave_type === type),
+      'the typed absence must be persisted before roster regeneration');
+    }
     const regeneratedIsoc = await generateDepartment('ISOC');
     assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === paternityDate)?.shift_code, 'PL');
     assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === maternityDate)?.shift_code, 'ML');
     assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === sickDate)?.shift_code, 'SL');
-    assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === trainingDate)?.shift_code, 'T');
+    assert.equal(regeneratedIsoc.assignments.find(row => row.staff_id === 'mercy-dorice' && row.date === trainingDate)?.shift_code, 'O',
+      'the fourth recovery day remains off because training on it was correctly rejected');
     const doricePersonal = await fetch(baseUrl + '/api/workforce/my-roster?month=2026-12', { headers: { cookie: doriceCookie } });
     assert.equal(doricePersonal.status, 200);
     const doriceData = await doricePersonal.json();
     assert.equal(doriceData.my_shifts[paternityDate], 'PL');
     assert.equal(doriceData.my_shifts[maternityDate], 'ML');
     assert.equal(doriceData.my_shifts[sickDate], 'SL');
-    assert.equal(doriceData.my_shifts[trainingDate], 'T');
+    assert.equal(doriceData.my_shifts[trainingDate], 'O');
 
     const doriceWorkDate = regeneratedIsoc.assignments.find(row =>
       row.staff_id === 'mercy-dorice' && ['D','N'].includes(row.shift_code))?.date;
@@ -599,14 +742,19 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       "INSERT INTO workforce_staff_markers (id,staff_id,date,marker_code,reason,status,created_by) VALUES " +
       "('trigger-training-relief','clinton-juma','" + clintonDate + "','T','Conflict test for direct D1 write','approved','griffin');"
     ], persistDir), /Training conflicts with a pending or approved relief deployment/i);
+    const trainingGuardDate = '2027-01-02';
+    wrangler(['d1','execute',database,'--local','--command',
+      "INSERT INTO workforce_staff_markers (id,staff_id,date,marker_code,reason,status,created_by) VALUES " +
+      "('trigger-approved-training','mercy-dorice','" + trainingGuardDate + "','T','Approved future training for leave trigger test','approved','griffin');"
+    ], persistDir);
     assert.throws(() => wrangler(['d1','execute',database,'--local','--command',
       "INSERT INTO leave_requests (id,staff_id,date,status,leave_type) VALUES " +
-      "('trigger-leave-training','mercy-dorice','" + trainingDate + "','approved','SL');"
+      "('trigger-leave-training','mercy-dorice','" + trainingGuardDate + "','approved','SL');"
     ], persistDir), /Leave conflicts with an approved trainee assignment/i);
     const visibleRelief = await fetch(baseUrl + '/api/workforce/relief-assignments?month=2026-12', { headers: { cookie: hildaCookie } });
     assert.equal(visibleRelief.status, 200);
     const reliefItems = await visibleRelief.json();
-    assert.ok(reliefItems.some(row => row.id === requested.id && row.status === 'approved'));
+    assert.ok(reliefItems.some(row => row.id === patrickReliefRecord.id && row.status === 'approved'));
     assert.ok(reliefItems.some(row => row.id === clintonRelief.id && row.status === 'approved'));
     assert.ok(reliefItems.some(row => row.id === sceNightRelief.id && row.status === 'approved'));
 
@@ -617,7 +765,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       body: JSON.stringify({
         staff_id: 'cate', department_id: 'ISOC',
         effective_from: '2026-12-01', anchor_date: '2026-12-01',
-        cycle_codes: ['D','D','O','O'],
+        cycle_codes: ['D','D','D','D','O','O','O','O','N','N','N','N','O','O','O','O'],
       }),
     });
     assert.equal(rotationResponse.status, 201, await rotationResponse.clone().text());
@@ -625,13 +773,28 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     assert.equal(rotationList.status, 200);
     assert.ok((await rotationList.json()).some(pattern => pattern.staff_id === 'cate'
       && pattern.department_id === 'ISOC'
-      && pattern.cycle_codes.join(',') === 'D,D,O,O'));
+      && pattern.cycle_codes.join(',') === 'D,D,D,D,O,O,O,O,N,N,N,N,O,O,O,O'));
     const rotatedIsoc = await generateDepartment('ISOC');
     const cateAssignments = new Map(rotatedIsoc.assignments.filter(row => row.staff_id === 'cate').map(row => [row.date,row.shift_code]));
-    for (let day = 1; day <= 12; day++) {
+    const cateCycle = ['D','D','D','D','O','O','O','O','N','N','N','N','O','O','O','O'];
+    for (let day = 1; day <= 16; day++) {
       const date = '2026-12-' + String(day).padStart(2,'0');
-      assert.equal(cateAssignments.get(date), ['D','D','O','O'][(day-1)%4], 'Cate rotation day ' + date);
+      assert.equal(cateAssignments.get(date), cateCycle[(day-1)%cateCycle.length], 'Cate rotation day ' + date);
     }
+    // The custom HR cycle is a December-only fixture. Close its effective
+    // window after verifying the December anchor so it cannot distort the
+    // independent February staffing-floor regression below.
+    wrangler(['d1','execute',database,'--local','--command',
+      "UPDATE workforce_rotation_patterns SET effective_to='2026-12-31' " +
+      "WHERE staff_id='cate' AND department_id='ISOC' AND effective_from='2026-12-01' AND effective_to IS NULL;"
+    ], persistDir);
+    const februaryRotationList = await fetch(baseUrl + '/api/workforce/rotation-patterns?month=2027-02', {
+      headers: { cookie: mercyCookie },
+    });
+    assert.equal(februaryRotationList.status, 200);
+    assert.ok(!(await februaryRotationList.json()).some(pattern => pattern.staff_id === 'cate'),
+      'the December-only Cate fixture must not affect February staffing');
+
     // Cross-desk relief eligibility for new SCE hires is granted only
     // after HR confirms their effective-dated home-team qualification.
     const newHire = await fetch(baseUrl + '/api/hr/staff', {
@@ -713,15 +876,30 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     });
     assert.equal(futureScePublish.status, 200, await futureScePublish.clone().text());
 
-    // Remove one generated SCE day assignment from a separate draft. Publishing
-    // must fail with a precise date/shift deficit, and raw D1 cannot bypass it.
+    // Record a genuine absence on one independent SCE day controller in a
+    // separate draft. Immutable rotation rows are not edited to manufacture a gap.
+    // Publishing must fail with a precise date/shift deficit, and raw D1 cannot bypass it.
     const underfilledSce = await generateForMonth('2027-03', 'SCE');
     assert.deepEqual(underfilledSce.coverage_shortfalls, []);
-    wrangler(['d1','execute',database,'--local','--command',
-      "UPDATE shift_assignments SET shift_code='O' WHERE id=(" +
-      "SELECT id FROM shift_assignments WHERE schedule_id='" + underfilledSce.schedule_id + "' " +
-      "AND date='2027-03-01' AND shift_code='DC' AND assignment_source='generated' LIMIT 1);"
-    ], persistDir);
+    const underfilledSceDetailsResponse = await fetch(baseUrl + '/api/schedules/' + underfilledSce.schedule_id, {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(underfilledSceDetailsResponse.status, 200);
+    const underfilledSceDetails = await underfilledSceDetailsResponse.json();
+    const absentSceDayController = underfilledSceDetails.assignments.find(row =>
+      row.date === '2027-03-01' && row.shift_code === 'DC' && row.role !== 'duty_ops_manager'
+        && row.department_id === 'SCE');
+    assert.ok(absentSceDayController, 'fixture needs an independent SCE day controller on 2027-03-01');
+    const approvedSceAbsence = await fetch(baseUrl + '/api/leave', {
+      method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        staff_id: absentSceDayController.staff_id,
+        date: '2027-03-01',
+        status: 'approved',
+        leave_type: 'SL',
+      }),
+    });
+    assert.equal(approvedSceAbsence.status, 201, await approvedSceAbsence.clone().text());
     const blockedPublish = await fetch(baseUrl + '/api/schedules/' + underfilledSce.schedule_id + '/publish', {
       method: 'POST', headers: { cookie: griffinCookie },
     });
@@ -742,10 +920,13 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     ], persistDir), /minimum staffing floors cannot be lowered/i);
 
     // Approved leave cannot silently remove a controller from a published
-    // shift and make that date under-covered. Pending leave may be planned,
-    // but cannot be approved until replacement coverage is published.
+    // shift and make that date under-covered. Use Joan's final day in her
+    // 2–5 February day block so the pending absence is followed by her full
+    // six-day rest block before the next night cycle. Pending leave may be
+    // planned, but cannot be approved until replacement coverage is published.
     const publishedDayAssignment = futureIsocRoster.assignments.find(row =>
-      row.department_id === 'ISOC' && row.shift_code === 'D' && row.date === '2027-02-03');
+      row.staff_id === 'joan' && row.department_id === 'ISOC'
+        && row.shift_code === 'D' && row.date === '2027-02-05');
     assert.ok(publishedDayAssignment, 'fixture needs a published ISOC day assignment');
     const rejectedApprovedLeave = await fetch(baseUrl + '/api/leave', {
       method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
@@ -770,22 +951,64 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     });
     assert.equal(plannedLeave.status, 201, await plannedLeave.clone().text());
 
-    // Pending leave is treated as a planned absence during draft generation.
-    // The solver must backfill from other qualified primary staff before the
-    // roster is publishable; leave approval then preserves the same floor.
+    // A fixed recovery rota is not silently broken to backfill another
+    // controller's absence. With exactly three core ISOC day controllers,
+    // Joan's pending leave leaves a real 2/3 shortage and publication is blocked.
     const pendingLeaveDraft = await generateForMonth('2027-02', 'ISOC');
-    assert.deepEqual(pendingLeaveDraft.coverage_shortfalls, [],
-      'the solver should reallocate qualified staff to cover the planned absence');
+    assert.ok(pendingLeaveDraft.coverage_shortfalls.some(item =>
+      item.date === publishedDayAssignment.date && item.shift_type === 'day'
+        && item.covered === 2 && item.minimum === 3),
+    'the absence must reduce independent ISOC day coverage without borrowing a rest day');
     const pendingLeaveDraftRoster = await fetch(baseUrl + '/api/schedules/' + pendingLeaveDraft.schedule_id, {
       headers: { cookie: griffinCookie },
     });
     assert.equal(pendingLeaveDraftRoster.status, 200);
-    const plannedRoster = await pendingLeaveDraftRoster.json();
-    assert.equal(plannedRoster.assignments.find(row =>
+    const unrelievedRoster = await pendingLeaveDraftRoster.json();
+    assert.equal(unrelievedRoster.assignments.find(row =>
       row.staff_id === publishedDayAssignment.staff_id && row.date === publishedDayAssignment.date)?.shift_code, 'SL',
     'pending leave must be represented as an absence in the draft roster');
 
-    const pendingLeavePublish = await fetch(baseUrl + '/api/schedules/' + pendingLeaveDraft.schedule_id + '/publish', {
+    const blockedPendingLeavePublish = await fetch(baseUrl + '/api/schedules/' + pendingLeaveDraft.schedule_id + '/publish', {
+      method: 'POST', headers: { cookie: griffinCookie },
+    });
+    assert.equal(blockedPendingLeavePublish.status, 409, await blockedPendingLeavePublish.clone().text());
+    assert.ok((await blockedPendingLeavePublish.json()).coverage_shortfalls.some(item =>
+      item.date === publishedDayAssignment.date && item.shift_type === 'day'
+        && item.covered === 2 && item.minimum === 3));
+
+    // A qualified Field Supervisor is used only as an explicitly approved
+    // cross-desk reliever. Hilda requests; Griffin independently approves.
+    const joanAbsenceReliefRequest = await requestRelief(
+      hildaCookie, 'clinton-juma', publishedDayAssignment.date,
+      { target_department_id: 'ISOC', shift_code: 'D', display_code: 'FSA' },
+    );
+    assert.equal(joanAbsenceReliefRequest.status, 201, await joanAbsenceReliefRequest.clone().text());
+    const joanAbsenceRelief = await joanAbsenceReliefRequest.json();
+    const joanAbsenceApproval = await fetch(baseUrl + '/api/workforce/relief-assignments/' + joanAbsenceRelief.id, {
+      method: 'PATCH',
+      headers: { cookie: griffinCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'approved' }),
+    });
+    assert.equal(joanAbsenceApproval.status, 200, await joanAbsenceApproval.clone().text());
+
+    const coveredLeaveDraft = await generateForMonth('2027-02', 'ISOC');
+    assert.deepEqual(coveredLeaveDraft.coverage_shortfalls, [],
+      'approved FSA relief restores the ISOC day minimum without disturbing core rest blocks');
+    const coveredLeaveDraftResponse = await fetch(baseUrl + '/api/schedules/' + coveredLeaveDraft.schedule_id, {
+      headers: { cookie: griffinCookie },
+    });
+    assert.equal(coveredLeaveDraftResponse.status, 200);
+    const plannedRoster = await coveredLeaveDraftResponse.json();
+    assert.equal(plannedRoster.assignments.find(row =>
+      row.staff_id === publishedDayAssignment.staff_id && row.date === publishedDayAssignment.date)?.shift_code, 'SL');
+    const approvedFieldReliefRow = plannedRoster.assignments.find(row =>
+      row.staff_id === 'clinton-juma' && row.date === publishedDayAssignment.date
+        && row.shift_code === 'FSA' && row.coverage_department_id === 'ISOC'
+        && row.coverage_shift_code === 'D' && row.assignment_source === 'field_supervisor');
+    assert.ok(approvedFieldReliefRow,
+      'the gap must be closed by the specific approved Field Supervisor relief record');
+
+    const pendingLeavePublish = await fetch(baseUrl + '/api/schedules/' + coveredLeaveDraft.schedule_id + '/publish', {
       method: 'POST', headers: { cookie: griffinCookie },
     });
     assert.equal(pendingLeavePublish.status, 200, await pendingLeavePublish.clone().text());

@@ -109,38 +109,93 @@ export function generateSchedule({
     const date = dateStr(month, day);
     return assignmentMeta[staffId][date]?.coverage_shift_code || state[staffId][day];
   }
+  function plannedFixedValue(staffId, day) {
+    const date = dateStr(month, day);
+    const fixed = fixedValue(fixedAssignments?.[staffId]?.[date]);
+    if (fixed) return fixed;
+    const preassigned = preassignedAssignments?.[date];
+    const preassignedId = typeof preassigned === 'string' ? preassigned : preassigned?.staff_id;
+    if (preassignedId === staffId) return {
+      shift_code: dayCode,
+      coverage_department_id: department.id,
+      coverage_shift_code: dayCode,
+      assignment_source: 'duty_ops',
+    };
+    return null;
+  }
+  function plannedLockedCode(staffId, day) {
+    const fixed = plannedFixedValue(staffId, day);
+    return fixed?.coverage_shift_code || fixed?.shift_code || fixed?.code || actualShiftCode(staffId, day);
+  }
   function lastWorkInfo(staffId, day) {
     if (day === 1) {
       const prior = priorFinalState?.[staffId];
-      return { prevType: prior?.lastShift || null, consecutiveWork: prior?.consecutiveWork ?? 0 };
+      const consecutiveRestDays = Number(prior?.consecutiveRestDays || 0);
+      return {
+        prevType: consecutiveRestDays > 0 ? null : (prior?.lastShift || null),
+        lastWorkType: prior?.lastShift || null,
+        consecutiveWork: Number(prior?.consecutiveWork || 0),
+        consecutiveRestDays,
+      };
     }
     let consecutiveWork = 0;
-    for (let current = day - 1; current >= 1; current--) {
-      const code = state[staffId][current];
-      if (isWorkCode(code)) consecutiveWork++;
-      else break;
+    for (let current = day - 1; current >= 1 && isWorkCode(state[staffId][current]); current--) consecutiveWork++;
+    let consecutiveRestDays = 0;
+    if (consecutiveWork === 0) {
+      for (let current = day - 1; current >= 1 && !isWorkCode(state[staffId][current]); current--) consecutiveRestDays++;
+      if (day - 1 === consecutiveRestDays && priorFinalState?.[staffId]?.consecutiveWork === 0) {
+        consecutiveRestDays += Number(priorFinalState[staffId].consecutiveRestDays || 0);
+      }
     }
-    return { prevType: shiftType(actualShiftCode(staffId, day - 1)), consecutiveWork };
+    let lastWorkType = null;
+    for (let current = day - 1; current >= 1; current--) {
+      if (!isWorkCode(state[staffId][current])) continue;
+      const code = actualShiftCode(staffId, current);
+      lastWorkType = shiftType(code) || (code === 'T' ? 'day' : null);
+      break;
+    }
+    if (!lastWorkType) lastWorkType = priorFinalState?.[staffId]?.lastShift || null;
+    const previousCode = actualShiftCode(staffId, day - 1);
+    return {
+      prevType: shiftType(previousCode) || (previousCode === 'T' ? 'day' : null),
+      lastWorkType,
+      consecutiveWork,
+      consecutiveRestDays,
+    };
   }
   const nightRestRule = (department.night_rest_rule ?? 1) === 1;
 
   function canAssign(person, day, shiftCode) {
     if (state[person.id][day] !== null) return false;
-    const { prevType, consecutiveWork } = lastWorkInfo(person.id, day);
+    const { prevType, lastWorkType, consecutiveWork, consecutiveRestDays } = lastWorkInfo(person.id, day);
+    const minimumRecovery = Number(person.min_recovery_days ?? 0);
+    const requestedType = shiftType(shiftCode);
     if (nightRestRule && shiftCode === dayCode && prevType === 'night') return false;
-
-    // A future approved relief, rotation or Duty Ops cover is already locked
-    // in state before the allocator starts. Do not create a night immediately
-    // before fixed day activity, or a run that will exceed the limit once the
-    // future locked work is reached.
+    if (minimumRecovery > 0) {
+      if (consecutiveWork > 0 && prevType && requestedType && prevType !== requestedType) return false;
+      if (consecutiveWork === 0 && lastWorkType && consecutiveRestDays < minimumRecovery) return false;
+    }
     const nextDay = day + 1;
     const nextDate = nextDay <= nDays ? dateStr(month, nextDay) : null;
     const nextIsLocked = nextDate && lockedAssignments.has(person.id + ':' + nextDate);
-    const nextCode = nextIsLocked ? actualShiftCode(person.id, nextDay) : null;
-    const nextIsDayActivity = nextIsLocked
-      && (shiftType(nextCode) === 'day' || state[person.id][nextDay] === 'T');
+    const nextCode = nextIsLocked ? plannedLockedCode(person.id, nextDay) : null;
+    const nextType = shiftType(nextCode) || (nextCode === 'T' ? 'day' : null);
+    const nextIsDayActivity = nextIsLocked && (nextType === 'day' || nextCode === 'T');
     if (nightRestRule && shiftCode === nightCode && nextIsDayActivity) return false;
-
+    if (minimumRecovery > 0 && nextIsLocked && isWorkCode(state[person.id][nextDay])
+      && requestedType && nextType && requestedType !== nextType) return false;
+    if (minimumRecovery > 0) {
+      for (let futureDay = day + 1; futureDay <= nDays; futureDay++) {
+        if (!lockedAssignments.has(person.id + ':' + dateStr(month, futureDay))) continue;
+        const futureCode = plannedLockedCode(person.id, futureDay);
+        if (!isWorkCode(futureCode)) continue;
+        const futureType = shiftType(futureCode) || (futureCode === 'T' ? 'day' : null);
+        const gap = futureDay - day;
+        if (gap === 1 && requestedType && futureType && requestedType !== futureType) return false;
+        if (gap > 1 && gap - 1 < minimumRecovery) return false;
+        break;
+      }
+    }
     let futureFixedWork = 0;
     for (let futureDay = day + 1; futureDay <= nDays; futureDay++) {
       const futureDate = dateStr(month, futureDay);
@@ -155,18 +210,34 @@ export function generateSchedule({
     const code = value.shift_code || value.code;
     if (typeof code !== 'string' || !['D','N','DC','NC','O','T','FSA'].includes(code)) return false;
     const coverageCode = value.coverage_shift_code || code;
-    const type = shiftType(coverageCode);
-    const isDayActivity = type === 'day' || code === 'T';
+    const type = shiftType(coverageCode) || (code === 'T' ? 'day' : null);
     if (type === 'day' && person.can_day === 0) return false;
     if (type === 'night') {
       const exception = Array.isArray(person.night_exception_dates) && person.night_exception_dates.includes(date);
       if (person.can_night === 0 && !exception) return false;
     }
     if (state[person.id][day] !== null) return false;
-    const { prevType, consecutiveWork } = lastWorkInfo(person.id, day);
+    const { prevType, lastWorkType, consecutiveWork, consecutiveRestDays } = lastWorkInfo(person.id, day);
     if (isWorkCode(code)) {
-      if (nightRestRule && isDayActivity && prevType === 'night') return false;
+      if (nightRestRule && type === 'day' && prevType === 'night') return false;
+      const minimumRecovery = Number(person.min_recovery_days ?? 0);
+      if (minimumRecovery > 0) {
+        if (consecutiveWork > 0 && prevType && type && prevType !== type) return false;
+        if (consecutiveWork === 0 && lastWorkType && consecutiveRestDays < minimumRecovery) return false;
+      }
       if (consecutiveWork >= (person.max_consecutive_days ?? 5)) return false;
+      if (minimumRecovery > 0) {
+        for (let futureDay = day + 1; futureDay <= nDays; futureDay++) {
+          if (!lockedAssignments.has(person.id + ':' + dateStr(month, futureDay))) continue;
+          const futureCode = plannedLockedCode(person.id, futureDay);
+          if (!isWorkCode(futureCode)) continue;
+          const futureType = shiftType(futureCode) || (futureCode === 'T' ? 'day' : null);
+          const gap = futureDay - day;
+          if (gap === 1 && type && futureType && type !== futureType) return false;
+          if (gap > 1 && gap - 1 < minimumRecovery) return false;
+          break;
+        }
+      }
     }
     return true;
   }
@@ -184,7 +255,9 @@ export function generateSchedule({
       return;
     }
     const requestedCode = fixed.shift_code || fixed.code;
-    // Approved leave always supersedes an otherwise-rest day from a rotation.
+    // Planned/approved leave supersedes a generated rotation assignment.
+    // Coverage is audited afterwards, so a missed shift cannot silently count as covered.
+    if (LEAVE_CODES.has(state[person.id][day]) && fixed.assignment_source === 'rotation') return;
     if (LEAVE_CODES.has(state[person.id][day]) && requestedCode === OFF) return;
     if (!canPlaceFixed(person, day, fixed, date)) {
       fixedConflicts.push({
@@ -218,6 +291,15 @@ export function generateSchedule({
     }
   }
 
+  // Pre-register all future fixed dates so earlier assignments can reserve their recovery windows.
+  for (const [staffId, byDate] of Object.entries(fixedAssignments || {})) {
+    for (const date of Object.keys(byDate || {})) lockedAssignments.add(staffId + ':' + date);
+  }
+  for (const [date, assigned] of Object.entries(preassignedAssignments || {})) {
+    const staffId = typeof assigned === 'string' ? assigned : assigned?.staff_id;
+    if (staffId) lockedAssignments.add(staffId + ':' + date);
+  }
+
   // First apply fixed date markers and approved relief deployments.
   for (const person of staff) {
     const byDate = fixedAssignments?.[person.id] || {};
@@ -242,7 +324,12 @@ export function generateSchedule({
       warnings.push(department.id + ' ' + date + ': Duty Ops preassignment for ' + (person.name || personId) + ' conflicts with another fixed assignment');
       continue;
     }
-    applyFixed(person, date, { shift_code: dayCode, assignment_source: 'duty_ops' }, 'Duty Ops preassignment');
+    applyFixed(person, date, {
+      shift_code: dayCode,
+      coverage_department_id: department.id,
+      coverage_shift_code: dayCode,
+      assignment_source: 'duty_ops',
+    }, 'Duty Ops preassignment');
   }
 
   function coverageCount(day, shiftCode) {
@@ -257,7 +344,11 @@ export function generateSchedule({
     const tally = totals[staffId];
     const weekendPenalty = isWeekend(month, day) ? tally.weekend * 0.5 : 0;
     const nightPenalty = shiftCode === nightCode ? tally.night * 2 : 0;
-    return tally.total - tally.leave * 0.15 + nightPenalty + weekendPenalty;
+    const { prevType, consecutiveWork } = lastWorkInfo(staffId, day);
+    const requestedType = shiftType(shiftCode);
+    const recoveryPreference = Number(staffById.get(staffId)?.min_recovery_days || 0) > 0 && consecutiveWork > 0
+      ? (prevType === requestedType ? -10000 : 10000) : 0;
+    return recoveryPreference + tally.total - tally.leave * 0.15 + nightPenalty + weekendPenalty;
   }
 
   // Primary staff are allocated first. Relief-only qualifications are never
@@ -366,33 +457,39 @@ function improveBalance({
   const people = new Map(staff.map(person => [person.id, person]));
   const random = seededRandom(month + '|' + department.id + '|' + ids.slice().sort().join('|'));
 
-  function workRunValid(staffId, day) {
+  function workRunValid(staffId) {
     const person = people.get(staffId);
-    const low = Math.max(1, day - 5);
-    const high = Math.min(nDays, day + 1);
-    for (let current = low; current <= high; current++) {
+    const prior = priorFinalState?.[staffId];
+    const minimumRecovery = Number(person?.min_recovery_days ?? 0);
+    const maximumConsecutive = Number(person?.max_consecutive_days ?? 5);
+    const hadPriorWork = !!prior?.lastShift;
+    let lastWorkDay = Number(prior?.consecutiveWork || 0) > 0 ? 0 : null;
+    let lastWorkType = prior?.lastShift || null;
+    let run = Number(prior?.consecutiveWork || 0);
+    for (let current = 1; current <= nDays; current++) {
       const code = state[staffId][current];
-      if (LEAVE_CODES.has(code) || !isWorkCode(code)) continue;
+      if (!isWorkCode(code)) continue;
       const currentDate = dateStr(month, current);
-      const currentCoverage = assignmentMeta[staffId]?.[currentDate]?.coverage_shift_code || code;
-      if (shiftType(currentCoverage) === 'day' || code === 'T') {
-        let previousType = null;
-        if (current === 1) previousType = priorFinalState?.[staffId]?.lastShift || null;
-        else {
-          const previousDate = dateStr(month, current - 1);
-          previousType = shiftType(assignmentMeta[staffId]?.[previousDate]?.coverage_shift_code || state[staffId][current - 1]);
-        }
-        if ((department.night_rest_rule ?? 1) === 1 && previousType === 'night') return false;
-      }
-      let run = 0;
-      for (let cursor = current; cursor >= 1; cursor--) {
-        if (!isWorkCode(state[staffId][cursor])) break;
+      const coveredCode = assignmentMeta[staffId]?.[currentDate]?.coverage_shift_code || code;
+      const type = shiftType(coveredCode) || (code === 'T' ? 'day' : null);
+      if (lastWorkDay === current - 1) {
         run++;
+        if (minimumRecovery > 0 && lastWorkType && type && lastWorkType !== type) return false;
+        if ((department.night_rest_rule ?? 1) === 1 && type === 'day' && lastWorkType === 'night') return false;
+      } else if (lastWorkDay !== null) {
+        const restDays = current - lastWorkDay - 1;
+        if (restDays < minimumRecovery) return false;
+        run = 1;
+      } else if (hadPriorWork) {
+        const restDays = Number(prior?.consecutiveRestDays || 0) + current - 1;
+        if (restDays < minimumRecovery) return false;
+        run = 1;
+      } else {
+        run = 1;
       }
-      if (current === run && (priorFinalState?.[staffId]?.lastShift === 'day' || priorFinalState?.[staffId]?.lastShift === 'night')) {
-        run += priorFinalState[staffId].consecutiveWork ?? 0;
-      }
-      if (run > (person?.max_consecutive_days ?? 5)) return false;
+      if (run > maximumConsecutive) return false;
+      if (type) lastWorkType = type;
+      lastWorkDay = current;
     }
     return true;
   }
@@ -440,7 +537,7 @@ function improveBalance({
 
     state[busy][day] = OFF;
     state[free][day] = busyCode;
-    if (!workRunValid(busy, day) || !workRunValid(free, day) || !coverageOk(day, busyCode, busy, free)) {
+    if (!workRunValid(busy) || !workRunValid(free) || !coverageOk(day, busyCode, busy, free)) {
       state[busy][day] = busyCode;
       state[free][day] = freeCode;
       continue;
