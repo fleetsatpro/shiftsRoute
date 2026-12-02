@@ -67,3 +67,27 @@ test('relief picker filters employees by their effective target-desk qualificati
   assert.match(app, /data-relief-capable=/);
   assert.doesNotMatch(app, /staff_id === ['"]clinton-juma['"]/);
 });
+
+
+test('ShiftsRoute operations UI has one coherent stylesheet and unique navigation items', async () => {
+  const html = await readFile(new URL('./public/index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('./public/precision.css', import.meta.url), 'utf8');
+  assert.ok(html.indexOf('href="/precision.css"') > html.lastIndexOf('</style>'));
+  assert.ok(html.trimEnd().endsWith('</html>'));
+  assert.doesNotMatch(html.slice(html.indexOf('</html>')), /<style/i);
+  for (const tab of ['mine', 'myLeave', 'swaps', 'team', 'leave', 'staff', 'duty', 'hr']) {
+    assert.equal((html.match(new RegExp('data-tab="' + tab + '"', 'g')) || []).length, 2, tab + ' should appear once in desktop and once in mobile navigation');
+  }
+  assert.match(html, /aria-label="Workspace navigation"/);
+  assert.match(html, /class="nav-icon"/);
+  assert.match(html, /ShiftsRoute/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(css, /:focus-visible/);
+  assert.match(css, /--green:\s*#(?:35|3a|40|42|43|45|49|4a|4b|50|54|59|5c|60|66|6a|72|7a|80|88|90)[0-9a-f]{4,6}/i);
+});
+
+test('workspace document title follows the active role-safe tab', async () => {
+  const app = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /document\.title = `\$\{tabTitles\[tab\] \|\| 'Workforce'\} · ShiftsRoute`/);
+  assert.match(app, /document\.title = 'Sign in · ShiftsRoute'/);
+});

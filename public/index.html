@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#0b0e14" />
-<title>ROC Shift Scheduler</title>
+<title>ShiftsRoute · Workforce Operations</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -1000,6 +1000,7 @@
   }
 
 </style>
+  <link rel="stylesheet" href="/precision.css" />
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -1018,7 +1019,7 @@
 <!-- Login screen -->
 <div id="loginScreen" class="login-wrap" role="main">
   <div class="login-card">
-    <div class="login-logo">ROC&nbsp;SHIFT&nbsp;SCHEDULER</div>
+    <div class="login-logo">Shifts<span>Route</span></div>
     <div class="login-sub">ISOC &amp; SCE/SCM Desk · Operations Centre</div>
 
     <label for="personSelect">Who are you?</label>
@@ -1041,7 +1042,13 @@
 <div id="app" class="hidden">
   <header>
     <div class="header-left">
-      <span class="wordmark" aria-label="ROC Shift Scheduler">ROC <span style="color:var(--text-2);font-weight:400;letter-spacing:.03em;">SHIFT</span></span>
+      <span class="wordmark" aria-label="ShiftsRoute">
+        <svg class="brand-mark" aria-hidden="true" viewBox="0 0 24 24" fill="none">
+          <path d="M6 18v-4a4 4 0 0 1 4-4h4a4 4 0 0 0 4-4V5" />
+          <circle cx="6" cy="18" r="2" /><circle cx="18" cy="5" r="2" />
+        </svg>
+        <span class="brand-name">Shifts<span>Route</span></span>
+      </span>
       <span id="deptBadge" class="dept-badge">–</span>
     </div>
     <div class="header-right">
@@ -1049,7 +1056,7 @@
         <span>Signed in as <b id="meName"></b></span>
       </div>
       <span id="meRolePill" class="role-pill"></span>
-      <label class="theme-control" for="themeSelect"><span>Theme</span>
+      <label class="theme-control" for="themeSelect"><span>Appearance</span>
         <select id="themeSelect" aria-label="Choose interface theme">
           <option value="aurora">Aurora</option>
           <option value="obsidian">Obsidian</option>
@@ -1063,31 +1070,29 @@
   </header>
 
   <div class="app-body">
-    <aside>
+    <aside aria-label="Workspace navigation">
       <div class="nav-section-label">My Workspace</div>
-      <button class="nav-btn" data-tab="mine">My Schedule</button>
-      <button class="nav-btn" data-tab="myLeave">My Leave</button>
-      <button class="nav-btn" data-tab="swaps">Shift Swaps</button>
+      <button type="button" class="nav-btn" data-tab="mine"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3M8 16.5h3"/></svg><span>My Schedule</span></button>
+      <button type="button" class="nav-btn" data-tab="myLeave"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 14l2 2 4-4"/></svg><span>My Leave</span></button>
+      <button type="button" class="nav-btn" data-tab="swaps"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4M4 7h16M8 21l-4-4 4-4M20 17H4"/></svg><span>Shift Swaps</span></button>
 
       <div class="nav-section-label admin-only hidden" style="margin-top:8px;">Admin</div>
-      <button class="nav-btn admin-only hidden" data-tab="team">Team Grid</button>
-      <button class="nav-btn admin-only hidden" data-tab="leave">Leave Manager</button>
-      <button class="nav-btn admin-only hidden" data-tab="staff">Staff Manager</button>
-    <button class="nav-btn workforce-admin-only hidden" data-tab="duty">Duty Ops Command</button>
-    <button class="nav-btn workforce-hr-only hidden" data-tab="hr">Human Resources</button>
-      <button class="nav-btn workforce-admin-only hidden" data-tab="duty">Duty Ops Command</button>
-      <button class="nav-btn workforce-hr-only hidden" data-tab="hr">Human Resources</button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="team"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Team Grid</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="leave"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 14h2M13 14h3M8 17h8"/></svg><span>Leave Manager</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="staff"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7.5" r="3.5"/><path d="M17 4.5a3.5 3.5 0 0 1 0 6.5M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35"/></svg><span>Staff Manager</span></button>
+      <button type="button" class="nav-btn workforce-admin-only hidden" data-tab="duty"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v5c0 5.1-3.4 8.6-8 10-4.6-1.4-8-4.9-8-10V6l8-3z"/><path d="M8.5 12l2.2 2.2 4.8-5"/></svg><span>Duty Ops Command</span></button>
+      <button type="button" class="nav-btn workforce-hr-only hidden" data-tab="hr"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2"/><circle cx="10" cy="9" r="2.2"/><path d="M7 16c.7-1.7 1.7-2.5 3-2.5s2.3.8 3 2.5M15 9h2.5M15 13h2.5M15 17h2.5"/></svg><span>Human Resources</span></button>
     </aside>
 
     <nav class="mobile-nav" aria-label="Primary navigation">
-      <button class="nav-btn" data-tab="mine">My Schedule</button>
-      <button class="nav-btn" data-tab="myLeave">My Leave</button>
-      <button class="nav-btn" data-tab="swaps">Shift Swaps</button>
-      <button class="nav-btn admin-only hidden" data-tab="team">Team Grid</button>
-      <button class="nav-btn admin-only hidden" data-tab="leave">Leave Manager</button>
-      <button class="nav-btn admin-only hidden" data-tab="staff">Staff Manager</button>
-      <button class="nav-btn workforce-admin-only hidden" data-tab="duty">Duty Ops Command</button>
-      <button class="nav-btn workforce-hr-only hidden" data-tab="hr">Human Resources</button>
+      <button type="button" class="nav-btn" data-tab="mine"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3M8 16.5h3"/></svg><span>My Schedule</span></button>
+      <button type="button" class="nav-btn" data-tab="myLeave"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 14l2 2 4-4"/></svg><span>My Leave</span></button>
+      <button type="button" class="nav-btn" data-tab="swaps"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4M4 7h16M8 21l-4-4 4-4M20 17H4"/></svg><span>Shift Swaps</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="team"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Team Grid</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="leave"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 14h2M13 14h3M8 17h8"/></svg><span>Leave Manager</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="staff"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7.5" r="3.5"/><path d="M17 4.5a3.5 3.5 0 0 1 0 6.5M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35"/></svg><span>Staff Manager</span></button>
+      <button type="button" class="nav-btn workforce-admin-only hidden" data-tab="duty"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v5c0 5.1-3.4 8.6-8 10-4.6-1.4-8-4.9-8-10V6l8-3z"/><path d="M8.5 12l2.2 2.2 4.8-5"/></svg><span>Duty Ops Command</span></button>
+      <button type="button" class="nav-btn workforce-hr-only hidden" data-tab="hr"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2"/><circle cx="10" cy="9" r="2.2"/><path d="M7 16c.7-1.7 1.7-2.5 3-2.5s2.3.8 3 2.5M15 9h2.5M15 13h2.5M15 17h2.5"/></svg><span>Human Resources</span></button>
     </nav>
 
     <main id="mainContent" tabindex="-1">
@@ -1095,8 +1100,8 @@
         <div class="hero-orbit hero-orbit-one" aria-hidden="true"></div>
         <div class="hero-orbit hero-orbit-two" aria-hidden="true"></div>
         <div class="hero-copy">
-          <div class="hero-eyebrow"><span class="hero-live-dot" aria-hidden="true"></span><span>OPERATIONS WORKSPACE</span><span class="hero-eyebrow-divider">/</span><span id="heroDepartment">ISOC</span></div>
-          <h1 id="workspaceTitle">Clarity across every shift.</h1>
+          <div class="hero-eyebrow"><span class="hero-marker" aria-hidden="true"></span><span>WORKFORCE OPERATIONS</span><span class="hero-eyebrow-divider">/</span><span id="heroDepartment">ISOC</span></div>
+          <h1 id="workspaceTitle">Every shift, accounted for.</h1>
           <p id="heroDescription">Your operational picture, schedules and team coordination in one place.</p>
           <div class="hero-actions">
             <button type="button" class="hero-action-primary" data-hero-tab="mine">My schedule <span aria-hidden="true">↗</span></button>
@@ -1483,35 +1488,3 @@
 <script type="module" src="/app.js"></script>
 </body>
 </html>
-
-<style>
-/* Workforce workspaces: sapphire/violet command surfaces; no green or teal accents. */
-#tab-duty .panel, #tab-hr .panel { background:linear-gradient(145deg,rgba(22,30,49,.94),rgba(13,19,33,.96)); border-color:rgba(124,140,255,.24); }
-#tab-duty .metrics-grid, #tab-hr .metrics-grid { margin-bottom:18px; }
-#tab-duty .list-row, #tab-hr .list-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 14px; border-bottom:1px solid var(--border); }
-#tab-duty .list-row strong, #tab-hr .list-row strong { color:var(--text); min-width:110px; }
-#tab-duty .muted, #tab-hr .muted { color:var(--text-2); }
-#tab-hr form.leave-form, #tab-duty form.leave-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; align-items:end; }
-#tab-hr form.leave-form label, #tab-duty form.leave-form label { color:var(--text-2); }
-#tab-hr form.leave-form input, #tab-hr form.leave-form select,
-#tab-duty form.leave-form input, #tab-duty form.leave-form select { min-width:0; }
-#tab-duty .relief-panel { border-color:rgba(255,183,102,.38); background:linear-gradient(145deg,rgba(43,31,41,.97),rgba(14,20,36,.98)); }
-#tab-duty .relief-panel .primary { background:linear-gradient(110deg,#8055e8,#d18b52); }
-.roster-origin { display:block; margin-top:3px; color:var(--accent); font-size:10px; font-weight:700; letter-spacing:.03em; }
-td.cross-team { background:rgba(124,140,255,.055); }
-.cell.shift-PL, .cell.shift-ML, .cell.shift-SL, .cell.shift-T, .cell.shift-FSA { font-weight:800; letter-spacing:.02em; }
-.cell.shift-PL { color:#f5c16c; background:rgba(245,193,108,.13); border-color:rgba(245,193,108,.35); }
-.cell.shift-ML { color:#f2a7d3; background:rgba(242,167,211,.13); border-color:rgba(242,167,211,.35); }
-.cell.shift-SL { color:#ff9d85; background:rgba(255,157,133,.13); border-color:rgba(255,157,133,.35); }
-.cell.shift-T { color:#a9baff; background:rgba(129,154,255,.14); border-color:rgba(129,154,255,.4); }
-.cell.shift-FSA { color:#f1bd8e; background:rgba(241,189,142,.14); border-color:rgba(241,189,142,.4); }
-.code-badge.shift-PL { color:#f5c16c; background:rgba(245,193,108,.14); }
-.code-badge.shift-ML { color:#f2a7d3; background:rgba(242,167,211,.14); }
-.code-badge.shift-SL { color:#ff9d85; background:rgba(255,157,133,.14); }
-.code-badge.shift-T { color:#a9baff; background:rgba(129,154,255,.14); }
-.code-badge.shift-FSA { color:#f1bd8e; background:rgba(241,189,142,.14); }
-@media(max-width:700px) {
-  #tab-hr form.leave-form, #tab-duty form.leave-form { grid-template-columns:1fr 1fr; }
-  #tab-duty .relief-panel #dutyReliefReason { grid-column:1/-1; }
-}
-</style>

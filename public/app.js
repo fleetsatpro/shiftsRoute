@@ -173,6 +173,7 @@ async function attemptLogin() {
 }
 
 function showLogin() {
+  document.title = 'Sign in · ShiftsRoute';
   el('app').classList.add('hidden');
   el('loginScreen').classList.remove('hidden');
   el('pinInput').value = '';
@@ -889,6 +890,12 @@ function setTab(tab) {
   if (['team', 'leave', 'staff', 'duty'].includes(tab) && !adminRole) return;
   if (tab === 'hr' && !(adminRole || hrRole)) return;
   state.activeTab = tab;
+  const tabTitles = {
+    mine: 'My Schedule', myLeave: 'My Leave', swaps: 'Shift Swaps',
+    team: 'Team Grid', leave: 'Leave Manager', staff: 'Staff Manager',
+    duty: 'Duty Ops Command', hr: 'Human Resources',
+  };
+  document.title = `${tabTitles[tab] || 'Workforce'} · ShiftsRoute`;
   qsa('.tab-pane').forEach(p => p.classList.add('hidden'));
   const pane = el(`tab-${tab}`);
   if (pane) pane.classList.remove('hidden');
