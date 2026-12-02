@@ -307,7 +307,7 @@
             <label class="ctrl-label" for="dutyReliefDept">Receiving desk</label><select id="dutyReliefDept" required></select>
             <label class="ctrl-label" for="dutyReliefShift">Required shift</label><select id="dutyReliefShift" required></select>
             <label class="ctrl-label" for="dutyReliefDate">Deployment date</label><input id="dutyReliefDate" type="date" required />
-            <label class="ctrl-label" for="dutyReliefReason">Operational necessity (required)</label><input id="dutyReliefReason" maxlength="1000" minlength="12" placeholder="Explain the shortage and why home-team staffing is insufficient" required />
+            <label class="ctrl-label" for="dutyReliefReason">Operational necessity (required)</label><input type="text" id="dutyReliefReason" maxlength="1000" minlength="12" placeholder="Explain the shortage and why home-team staffing is insufficient" required />
             <button class="primary" type="submit">Request controlled relief</button>
           </form>
           <div id="dutyReliefRows" class="leave-list"><p class="muted">No cross-desk relief deployments requested for this month.</p></div>
@@ -338,7 +338,7 @@
             <label><input id="hrQualDay" type="checkbox" checked /> Day shift</label>
             <label><input id="hrQualNight" type="checkbox" /> Night shift</label>
             <label class="ctrl-label" for="hrQualFrom">Effective from</label><input id="hrQualFrom" type="date" required />
-            <label class="ctrl-label" for="hrQualNote">Approval / training reference</label><input id="hrQualNote" maxlength="500" placeholder="Training record or approval note" />
+            <label class="ctrl-label" for="hrQualNote">Approval / training reference</label><input type="text" id="hrQualNote" maxlength="500" placeholder="Training record or approval note" />
             <button class="primary" type="submit">Save qualification</button>
           </form>
           <div id="hrQualificationRows" class="leave-list"></div>
@@ -373,7 +373,7 @@
           <form id="hrTraineeForm" class="leave-form">
             <label class="ctrl-label" for="hrTraineeStaff">Employee</label><select id="hrTraineeStaff" required></select>
             <label class="ctrl-label" for="hrTraineeDate">Training date</label><input id="hrTraineeDate" type="date" required />
-            <label class="ctrl-label" for="hrTraineeReason">Training / supervisor reference</label><input id="hrTraineeReason" minlength="12" maxlength="1000" placeholder="Enter training cohort or supervisor and purpose" required />
+            <label class="ctrl-label" for="hrTraineeReason">Training / supervisor reference</label><input type="text" id="hrTraineeReason" minlength="12" maxlength="1000" placeholder="Enter training cohort or supervisor and purpose" required />
             <button class="primary" type="submit">Record trainee day</button>
           </form>
           <div id="hrTraineeRows" class="leave-list"><p class="muted">No training assignments recorded for this month.</p></div>
@@ -386,7 +386,7 @@
             <label class="ctrl-label" for="hrRotationDept">Home desk</label><select id="hrRotationDept" required></select>
             <label class="ctrl-label" for="hrRotationEffective">Effective from</label><input id="hrRotationEffective" type="date" required />
             <label class="ctrl-label" for="hrRotationAnchor">Cycle anchor date</label><input id="hrRotationAnchor" type="date" required />
-            <label class="ctrl-label" for="hrRotationCodes">Rotation cycle (comma-separated)</label><input id="hrRotationCodes" minlength="1" maxlength="150" placeholder="D,D,N,N,O,O,O" required />
+            <label class="ctrl-label" for="hrRotationCodes">Rotation cycle (comma-separated)</label><input type="text" id="hrRotationCodes" minlength="1" maxlength="150" placeholder="D,D,N,N,O,O,O" required />
             <button class="primary" type="submit">Save rotation pattern</button>
           </form>
           <div id="hrRotationRows" class="leave-list"><p class="muted">No effective rotation patterns configured.</p></div>
@@ -425,7 +425,7 @@
 <div id="hrAddModal" class="modal-backdrop hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="hrAddTitle">
     <h3 id="hrAddTitle">Onboard employee</h3>
-    <label for="hrNewName">Full name</label><input id="hrNewName" maxlength="120" required />
+    <label for="hrNewName">Full name</label><input type="text" id="hrNewName" maxlength="120" required />
     <label for="hrNewDepartment">Home team</label><select id="hrNewDepartment"><option value="ISOC">ISOC</option><option value="SCE">SCE / SCM</option></select>
     <p class="muted">New employees are not schedulable until HR records their verified department and shift qualifications.</p>
     <div class="modal-actions"><button id="hrCancelAdd" class="ghost" type="button">Cancel</button><button id="hrConfirmAdd" class="primary" type="button">Create employee record</button></div>
