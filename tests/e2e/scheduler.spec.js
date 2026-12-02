@@ -194,7 +194,7 @@ test('admin can sign in, navigate to staff management, and filter the directory 
     expect(touchTargets.logout).toBeGreaterThanOrEqual(44);
     expect(touchTargets.search).toBeGreaterThanOrEqual(44);
     expect(touchTargets.searchFontSize).toBeGreaterThanOrEqual(16);
-    const tableScroller = page.locator('#tab-staff .panel > div[style*="overflow-x:auto"]);
+    const tableScroller = page.locator('#tab-staff .panel > div[style*="overflow-x:auto"]');
     await expect.poll(() => tableScroller.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.evaluate(() => {
