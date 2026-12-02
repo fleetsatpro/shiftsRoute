@@ -956,6 +956,24 @@ td.cross-team { background: color-mix(in srgb, var(--accent) 5%, transparent); }
     width: auto;
     max-height: min(45vh, 360px);
   }
+  /* Touch controls meet a 44px target; data-entry text avoids iOS zoom. */
+  button:not(.cell),
+  .mobile-nav .nav-btn,
+  .filter-chip,
+  #logoutBtn,
+  .theme-control select {
+    min-height: 44px;
+  }
+  main input:not([type="checkbox"]):not([type="radio"]),
+  main select,
+  main textarea,
+  .modal input:not([type="checkbox"]):not([type="radio"]),
+  .modal select,
+  .modal textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .leave-form label:has(input[type="checkbox"]) { min-height: 44px; }
 }
 @media (max-width: 430px) {
   .user-chip { display: none; }

@@ -97,6 +97,26 @@ test('admin can sign in, navigate to staff management, and filter the directory 
   await expect(page.locator('#app')).toBeVisible();
   await expect(page.locator('#workspaceHero')).toBeVisible();
   await expect(page.locator('#toastContainer .toast')).toHaveCount(0);
+  const toastGeometry = await page.evaluate(() => {
+    const container = document.querySelector('#toastContainer');
+    const toast = document.createElement('div');
+    toast.className = 'toast toast-warning';
+    toast.innerHTML = '<span class="toast-icon" aria-hidden="true">!</span><span>Example warning: review a roster exception before publishing this schedule.</span>';
+    container.appendChild(toast);
+    const containerBox = container.getBoundingClientRect();
+    const toastBox = toast.getBoundingClientRect();
+    const result = {
+      containerHeight: containerBox.height,
+      toastHeight: toastBox.height,
+      toastWidth: toastBox.width,
+      viewportWidth: window.innerWidth,
+    };
+    toast.remove();
+    return result;
+  });
+  expect(toastGeometry.containerHeight).toBeLessThan(140);
+  expect(toastGeometry.toastHeight).toBeLessThan(120);
+  expect(toastGeometry.toastWidth).toBeLessThanOrEqual(toastGeometry.viewportWidth);
   await expect(page.locator('#workspaceTitle')).toHaveText('Every shift, accounted for.');
   await expect(page.locator('#heroDepartment')).toHaveText('ISOC');
   await expect(page.locator('#heroStaffCount')).toHaveText('3');
@@ -159,7 +179,22 @@ test('admin can sign in, navigate to staff management, and filter the directory 
     await expect(page.locator('aside')).toBeHidden();
     await expect(page.locator('.mobile-nav')).toBeVisible();
     await expect(page.locator('.mobile-nav')).toHaveCSS('display', 'flex');
-    const tableScroller = page.locator('#tab-staff .panel > div[style*="overflow-x:auto"]');
+    const touchTargets = await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      return {
+        staffTab: box('.mobile-nav [data-tab="staff"]').height,
+        theme: box('#themeSelect').height,
+        logout: box('#logoutBtn').height,
+        search: box('#staffSearch').height,
+        searchFontSize: Number.parseFloat(getComputedStyle(document.querySelector('#staffSearch')).fontSize),
+      };
+    });
+    expect(touchTargets.staffTab).toBeGreaterThanOrEqual(44);
+    expect(touchTargets.theme).toBeGreaterThanOrEqual(44);
+    expect(touchTargets.logout).toBeGreaterThanOrEqual(44);
+    expect(touchTargets.search).toBeGreaterThanOrEqual(44);
+    expect(touchTargets.searchFontSize).toBeGreaterThanOrEqual(16);
+    const tableScroller = page.locator('#tab-staff .panel > div[style*="overflow-x:auto"]);
     await expect.poll(() => tableScroller.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.evaluate(() => {
