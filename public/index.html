@@ -4,1002 +4,12 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#0b0e14" />
-<title>ROC Shift Scheduler</title>
+<title>ShiftsRoute · Workforce Operations</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/premium.css" />
-<style>
-  /* ── Design tokens ───────────────────────────────────────── */
-  :root {
-    --bg:         #0b0e14;
-    --bg-2:       #0f1319;
-    --panel:      #151a24;
-    --panel-2:    #1c2333;
-    --panel-3:    #232d40;
-    --border:     #252d3d;
-    --border-2:   #2e3a52;
-    --text:       #e4e8f0;
-    --text-2:     #9aa3b5;
-    --text-3:     #5c677d;
-    --accent:     #7c8cff;
-    --accent-dim: #34418c;
-    --accent-glow:rgba(124,140,255,.14);
-    --amber:      #f6ad55;
-    --amber-dim:  #7a4a1a;
-    --red:        #fc8181;
-    --red-dim:    #7b2727;
-    --green:      #62b6ff;
-    --green-dim:  #214b78;
-    --blue:       #63b3ed;
 
-    --c-day:    #2a5298;
-    --c-night:  #553c9a;
-    --c-off:    #1c2333;
-    --c-leave:  #7b341e;
-
-    --font-mono: 'IBM Plex Mono', 'SF Mono', monospace;
-    --font-body: 'Inter', system-ui, -apple-system, sans-serif;
-
-    --radius-sm: 5px;
-    --radius:    8px;
-    --radius-lg: 12px;
-
-    --shadow-card: 0 1px 3px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.25);
-  }
-
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; min-height: 100vh; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--font-body);
-    font-size: 14px;
-    line-height: 1.5;
-  }
-
-  /* ── Typography helpers ──────────────────────────────────── */
-  .mono { font-family: var(--font-mono); }
-  .muted { color: var(--text-2); }
-  .muted-3 { color: var(--text-3); }
-  .accent-text { color: var(--accent); }
-  .amber-text { color: var(--amber); }
-  .red-text { color: var(--red); }
-
-  /* ── Layout ──────────────────────────────────────────────── */
-  .hidden { display: none !important; }
-
-  header {
-    padding: 0 28px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 56px;
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    background: var(--bg-2);
-    backdrop-filter: blur(8px);
-    gap: 12px;
-  }
-  .header-left { display: flex; align-items: center; gap: 16px; }
-  .wordmark {
-    font-family: var(--font-mono);
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--accent);
-    letter-spacing: 0.1em;
-    user-select: none;
-  }
-  .dept-badge {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.08em;
-    padding: 3px 8px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-2);
-    color: var(--text-2);
-    background: var(--panel-2);
-  }
-  .header-right { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-  .user-chip { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
-  .user-chip b { color: var(--text); font-weight: 600; }
-  .role-pill {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    padding: 2px 7px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--accent-dim);
-    color: var(--accent);
-  }
-  .role-pill.staff-role { border-color: var(--border-2); color: var(--text-2); }
-
-  /* ── Sidebar + main layout ───────────────────────────────── */
-  .app-body {
-    display: flex;
-    min-height: calc(100vh - 56px);
-  }
-  aside {
-    width: 200px;
-    flex-shrink: 0;
-    border-right: 1px solid var(--border);
-    padding: 20px 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    position: sticky;
-    top: 56px;
-    height: calc(100vh - 56px);
-    overflow-y: auto;
-  }
-  .nav-section-label {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--text-3);
-    padding: 10px 16px 6px;
-  }
-  .nav-btn {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 16px;
-    cursor: pointer;
-    border: none;
-    background: transparent;
-    color: var(--text-2);
-    font-family: var(--font-body);
-    font-size: 13px;
-    font-weight: 500;
-    width: 100%;
-    text-align: left;
-    border-radius: 0;
-    transition: background .12s, color .12s;
-  }
-  .nav-btn:hover { background: var(--panel-2); color: var(--text); }
-  .nav-btn.active { background: var(--accent-glow); color: var(--accent); border-left: 2px solid var(--accent); }
-  .nav-btn .icon { width: 16px; text-align: center; font-style: normal; flex-shrink: 0; }
-
-  main {
-    flex: 1;
-    padding: 24px 28px 64px;
-    min-width: 0;
-  }
-
-  /* ── Controls bar ────────────────────────────────────────── */
-  .controls-bar {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    flex-wrap: wrap;
-    margin-bottom: 20px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--border);
-  }
-  .ctrl-group { display: flex; align-items: center; gap: 6px; }
-  .ctrl-label {
-    font-size: 11px;
-    font-family: var(--font-mono);
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-3);
-  }
-
-  /* ── Form elements ───────────────────────────────────────── */
-  select, input[type="month"], input[type="date"], input[type="text"], input[type="password"] {
-    background: var(--panel-2);
-    border: 1px solid var(--border-2);
-    color: var(--text);
-    border-radius: var(--radius-sm);
-    padding: 7px 10px;
-    font-family: var(--font-body);
-    font-size: 13px;
-    outline: none;
-    transition: border-color .15s;
-  }
-  select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
-  select { cursor: pointer; }
-  select:disabled { opacity: 0.5; cursor: not-allowed; }
-
-  button {
-    cursor: pointer;
-    font-family: var(--font-body);
-    font-size: 13px;
-    font-weight: 600;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-2);
-    background: var(--panel-2);
-    color: var(--text-2);
-    padding: 7px 14px;
-    transition: background .13s, border-color .13s, color .13s;
-    white-space: nowrap;
-  }
-  button:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  button.primary { background: var(--accent-dim); border-color: var(--accent); color: #dce4ff; }
-  button.primary:hover:not(:disabled) { background: var(--accent); color: #0b1020; }
-  button.danger { background: var(--red-dim); border-color: var(--red); color: #ffd8d8; }
-  button.danger:hover:not(:disabled) { background: var(--red); color: #1a0a0a; }
-  button.ghost { background: transparent; border-color: transparent; color: var(--text-3); }
-  button.ghost:hover:not(:disabled) { background: var(--panel-2); color: var(--text-2); }
-  button.icon-btn {
-    padding: 6px 8px;
-    font-size: 15px;
-    line-height: 1;
-    background: transparent;
-    border-color: transparent;
-    color: var(--text-3);
-  }
-  button.icon-btn:hover:not(:disabled) { color: var(--text-2); background: var(--panel-2); }
-
-  /* ── Panel card ──────────────────────────────────────────── */
-  .panel {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-    margin-bottom: 20px;
-    box-shadow: var(--shadow-card);
-  }
-  .panel-header {
-    padding: 13px 18px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .panel-header h2 {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    margin: 0;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-2);
-  }
-  .panel-header .panel-actions { display: flex; gap: 6px; align-items: center; }
-
-  /* ── Status pill / badge ─────────────────────────────────── */
-  .status-pill {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    padding: 3px 9px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-2);
-    color: var(--text-3);
-  }
-  .status-pill.published { color: var(--green); border-color: var(--green-dim); background: rgba(98,182,255,.08); }
-  .status-pill.draft { color: var(--amber); border-color: var(--amber-dim); background: rgba(246,173,85,.07); }
-
-  /* ── Schedule grid ───────────────────────────────────────── */
-  .grid-wrap { overflow-x: auto; }
-
-  table.schedule {
-    border-collapse: collapse;
-    width: 100%;
-    font-family: var(--font-mono);
-    font-size: 11px;
-  }
-  table.schedule th,
-  table.schedule td {
-    border-right: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-    text-align: center;
-    padding: 0;
-    height: 28px;
-    width: 28px;
-    min-width: 28px;
-  }
-  table.schedule th.name-col,
-  table.schedule td.name-col {
-    text-align: left;
-    width: 120px;
-    min-width: 120px;
-    padding: 0 10px;
-    font-family: var(--font-body);
-    font-weight: 600;
-    font-size: 12px;
-    position: sticky;
-    left: 0;
-    background: var(--panel);
-    z-index: 2;
-  }
-  table.schedule th {
-    color: var(--text-3);
-    font-weight: 500;
-    font-size: 10px;
-    background: var(--panel-2);
-    position: sticky;
-    top: 0;
-    z-index: 1;
-  }
-  table.schedule th.name-col { z-index: 3; }
-  table.schedule th.weekend  { color: var(--text-2); }
-  table.schedule td.weekend  { background: rgba(255,255,255,.015); }
-  table.schedule tr.me td.name-col { color: var(--accent); }
-  table.schedule tr.me { outline: 1px solid var(--accent-dim); }
-
-  .cell {
-    width: 100%;
-    height: 100%;
-    border: none;
-    background: transparent;
-    color: var(--text);
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 700;
-    cursor: pointer;
-    padding: 0;
-    border-radius: 0;
-    letter-spacing: 0.02em;
-    transition: opacity .1s;
-  }
-  .cell:not(.locked):hover { outline: 2px solid var(--accent); outline-offset: -2px; opacity: .85; }
-  .cell.locked { cursor: default; }
-  .cell.shift-D, .cell.shift-DC { background: var(--c-day);   color: #c5dcff; }
-  .cell.shift-N, .cell.shift-NC { background: var(--c-night); color: #e2d5ff; }
-  .cell.shift-O  { background: var(--c-off);   color: var(--text-3); }
-  .cell.shift-L  { background: var(--c-leave); color: #ffd8c0; }
-  td.override { box-shadow: inset 0 0 0 2px var(--amber); }
-  td.override .cell { opacity: .9; }
-  td { position: relative; }
-
-  .totals-col { color: var(--accent); font-weight: 700; }
-
-  .legend {
-    display: flex;
-    gap: 14px;
-    font-size: 11px;
-    color: var(--text-2);
-    flex-wrap: wrap;
-    align-items: center;
-  }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
-  .i-D  { background: var(--c-day); }
-  .i-N  { background: var(--c-night); }
-  .i-O  { background: var(--c-off); border: 1px solid var(--border-2); }
-  .i-L  { background: var(--c-leave); }
-  .i-OV { width: 12px; height: 12px; border: 2px solid var(--amber); border-radius: 2px; }
-
-  /* ── Warnings banner ─────────────────────────────────────── */
-  .warnings-banner {
-    margin: 0 18px 14px;
-    padding: 10px 14px;
-    background: rgba(252,129,129,.08);
-    border: 1px solid rgba(252,129,129,.25);
-    border-radius: var(--radius);
-    color: #ffc5c5;
-    font-size: 12px;
-    line-height: 1.6;
-  }
-  .warnings-banner strong { display: block; margin-bottom: 4px; color: var(--red); font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
-
-  /* ── Empty state ─────────────────────────────────────────── */
-  .empty-state {
-    padding: 48px 18px;
-    text-align: center;
-    color: var(--text-3);
-  }
-  .empty-state .empty-icon { font-size: 28px; margin-bottom: 10px; }
-  .empty-state .empty-title { color: var(--text-2); font-weight: 600; margin-bottom: 4px; }
-  .empty-state .empty-hint { font-size: 12px; }
-
-  /* ── My schedule view ────────────────────────────────────── */
-  .my-schedule-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 8px;
-    padding: 14px 18px;
-  }
-  .my-shift-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 12px;
-    background: var(--panel-2);
-    border-radius: var(--radius);
-    font-size: 13px;
-    border: 1px solid transparent;
-    transition: border-color .13s;
-  }
-  .my-shift-row.working { border-color: var(--border-2); }
-  .my-shift-row .shift-date {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-2);
-    width: 80px;
-    flex-shrink: 0;
-  }
-  .code-badge {
-    font-family: var(--font-mono);
-    font-weight: 700;
-    font-size: 10px;
-    padding: 3px 7px;
-    border-radius: 4px;
-    min-width: 28px;
-    text-align: center;
-    flex-shrink: 0;
-  }
-  .my-shift-row .shift-detail { color: var(--text-2); flex: 1; font-size: 12px; min-width: 0; }
-  .my-shift-row .shift-detail b { color: var(--text); font-weight: 600; }
-  .filter-bar { display: flex; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
-  .filter-chip {
-    font-size: 11px;
-    font-family: var(--font-mono);
-    padding: 4px 10px;
-    border-radius: 99px;
-    border: 1px solid var(--border-2);
-    background: transparent;
-    color: var(--text-2);
-    cursor: pointer;
-    font-weight: 500;
-    letter-spacing: .04em;
-  }
-  .filter-chip.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
-
-  /* ── Totals table ────────────────────────────────────────── */
-  table.totals-table {
-    width: 100%;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    border-collapse: collapse;
-  }
-  .totals-table th, .totals-table td {
-    padding: 9px 16px;
-    border-bottom: 1px solid var(--border);
-  }
-  .totals-table th {
-    color: var(--text-3);
-    font-weight: 500;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-    text-align: left;
-    background: var(--panel-2);
-  }
-  .totals-table td { color: var(--text-2); }
-  .totals-table td.num { text-align: right; color: var(--text); }
-  .totals-table td.name-cell { color: var(--text); font-weight: 600; }
-  .totals-table tr:last-child td { border-bottom: none; }
-
-  /* ── Leave management ────────────────────────────────────── */
-  .leave-form { display: flex; gap: 10px; align-items: center; padding: 14px 18px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
-  .leave-list { padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 8px; min-height: 48px; }
-  .leave-chip {
-    background: var(--panel-2);
-    border: 1px solid var(--border-2);
-    border-radius: 99px;
-    padding: 4px 10px 4px 12px;
-    font-size: 12px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-family: var(--font-mono);
-  }
-  .leave-chip b { color: var(--text); }
-  .leave-chip .rm-leave {
-    border: none;
-    background: none;
-    color: var(--text-3);
-    padding: 0 2px;
-    font-size: 16px;
-    line-height: 1;
-    cursor: pointer;
-    border-radius: 3px;
-  }
-  .leave-chip .rm-leave:hover { color: var(--red); background: rgba(252,129,129,.1); }
-
-  /* ── My leave section (staff) ────────────────────────────── */
-  .my-leave-list { padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 8px; }
-  .leave-date-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    background: rgba(123,52,30,.35);
-    border: 1px solid rgba(252,129,129,.2);
-    color: #ffd8c0;
-    padding: 4px 12px;
-    border-radius: 99px;
-    font-size: 12px;
-    font-family: var(--font-mono);
-  }
-
-  /* ── Staff management ────────────────────────────────────── */
-  .staff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .staff-table th, .staff-table td { padding: 10px 16px; border-bottom: 1px solid var(--border); text-align: left; }
-  .staff-table th { color: var(--text-3); font-size: 11px; font-family: var(--font-mono); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; background: var(--panel-2); }
-  .staff-table tr:last-child td { border-bottom: none; }
-  .staff-table td { color: var(--text-2); }
-  .staff-table td:first-child { color: var(--text); font-weight: 600; }
-  .pin-status { font-size: 11px; font-family: var(--font-mono); }
-  .pin-status.set { color: var(--green); }
-  .pin-status.unset { color: var(--amber); }
-
-  /* ── Swap requests ───────────────────────────────────────── */
-  .swap-list { display: flex; flex-direction: column; }
-  .swap-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 18px;
-    border-bottom: 1px solid var(--border);
-    font-size: 13px;
-  }
-  .swap-row:last-child { border-bottom: none; }
-  .swap-status {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-    padding: 2px 7px;
-    border-radius: 4px;
-    flex-shrink: 0;
-  }
-  .swap-status.pending  { background: rgba(246,173,85,.12); color: var(--amber); border: 1px solid var(--amber-dim); }
-  .swap-status.approved { background: rgba(98,182,255,.12); color: var(--green); border: 1px solid var(--green-dim); }
-  .swap-status.rejected { background: rgba(252,129,129,.1); color: var(--red);   border: 1px solid var(--red-dim); }
-  .swap-row .swap-detail { flex: 1; color: var(--text-2); }
-  .swap-row .swap-detail b { color: var(--text); }
-
-  /* ── Toast notifications ─────────────────────────────────── */
-  #toastContainer {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    z-index: 9999;
-    display: flex;
-    flex-direction: column-reverse;
-    gap: 8px;
-    pointer-events: none;
-  }
-  .toast {
-    background: var(--panel-3);
-    border: 1px solid var(--border-2);
-    border-radius: var(--radius);
-    padding: 12px 16px;
-    font-size: 13px;
-    color: var(--text);
-    box-shadow: 0 4px 20px rgba(0,0,0,.5);
-    max-width: 320px;
-    animation: slideUp .2s ease;
-    pointer-events: auto;
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-  }
-  .toast .toast-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
-  .toast.toast-error { border-color: var(--red-dim); }
-  .toast.toast-success { border-color: var(--green-dim); }
-  .toast.toast-warning { border-color: var(--amber-dim); }
-  @keyframes slideUp {
-    from { opacity: 0; transform: translateY(8px); }
-    to   { opacity: 1; transform: translateY(0); }
-  }
-
-  /* ── Loading overlay ─────────────────────────────────────── */
-  .loading-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(11,14,20,.7);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 1000;
-    backdrop-filter: blur(4px);
-  }
-  .loading-card {
-    background: var(--panel);
-    border: 1px solid var(--border-2);
-    border-radius: var(--radius-lg);
-    padding: 28px 36px;
-    text-align: center;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    color: var(--text-2);
-    box-shadow: var(--shadow-card);
-  }
-  .spinner {
-    width: 32px; height: 32px;
-    border: 2px solid var(--border-2);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin .7s linear infinite;
-    margin: 0 auto 14px;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  /* ── Modal ───────────────────────────────────────────────── */
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0,0,0,.6);
-    z-index: 500;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-  }
-  .modal {
-    background: var(--panel);
-    border: 1px solid var(--border-2);
-    border-radius: var(--radius-lg);
-    padding: 24px;
-    width: 100%;
-    max-width: 440px;
-    box-shadow: var(--shadow-card);
-  }
-  .modal h3 {
-    font-family: var(--font-mono);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text);
-    margin: 0 0 16px;
-  }
-  .modal label { display: block; color: var(--text-2); font-size: 11px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; margin-top: 14px; }
-  .modal label:first-of-type { margin-top: 0; }
-  .modal select, .modal input { width: 100%; }
-  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-
-  /* ── Login screen ────────────────────────────────────────── */
-  .login-wrap {
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    background: radial-gradient(ellipse at 50% 0%, rgba(124,140,255,.07) 0%, transparent 70%),
-                var(--bg);
-  }
-  .login-card {
-    background: var(--panel);
-    border: 1px solid var(--border-2);
-    border-radius: var(--radius-lg);
-    padding: 32px;
-    width: 100%;
-    max-width: 380px;
-    box-shadow: 0 8px 40px rgba(0,0,0,.5);
-  }
-  .login-logo {
-    font-family: var(--font-mono);
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--accent);
-    letter-spacing: .12em;
-    margin-bottom: 4px;
-  }
-  .login-sub { color: var(--text-3); font-size: 12px; margin-bottom: 28px; }
-  .login-card label { display: block; color: var(--text-2); font-size: 11px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; margin-top: 14px; }
-  .login-card label:first-of-type { margin-top: 0; }
-  .login-card select, .login-card input { width: 100%; }
-  .login-card button.primary { width: 100%; padding: 10px; margin-top: 20px; font-size: 14px; }
-  .login-error { color: var(--red); font-size: 12px; margin-top: 10px; font-family: var(--font-mono); }
-  .login-hint { color: var(--text-3); font-size: 12px; margin-top: 12px; line-height: 1.5; }
-  .login-divider { display: flex; align-items: center; gap: 10px; margin: 20px 0; color: var(--text-3); font-size: 11px; }
-  .login-divider::before, .login-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-
-  /* ── Page title ──────────────────────────────────────────── */
-  .page-title {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    margin-bottom: 20px;
-  }
-  .page-title h1 {
-    font-family: var(--font-mono);
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text);
-    margin: 0;
-    letter-spacing: .04em;
-  }
-  .page-title .page-sub { color: var(--text-3); font-size: 12px; }
-
-  /* ── Coverage summary ────────────────────────────────────── */
-  .coverage-row {
-    display: flex;
-    gap: 6px;
-    padding: 10px 18px;
-    border-bottom: 1px solid var(--border);
-    overflow-x: auto;
-    font-family: var(--font-mono);
-    font-size: 10px;
-  }
-  .cov-day {
-    flex-shrink: 0;
-    text-align: center;
-    color: var(--text-3);
-  }
-  .cov-day .cov-date { margin-bottom: 2px; }
-  .cov-day .cov-counts { display: flex; flex-direction: column; gap: 2px; }
-  .cov-count {
-    padding: 1px 5px;
-    border-radius: 3px;
-    font-size: 9px;
-    font-weight: 600;
-    line-height: 1.4;
-  }
-  .cov-count.ok   { background: rgba(98,182,255,.16); color: var(--green); }
-  .cov-count.warn { background: rgba(252,129,129,.15); color: var(--red); }
-
-  /* ── Responsive ──────────────────────────────────────────── */
-  @media (max-width: 768px) {
-    aside { display: none; }
-    main { padding: 16px 16px 48px; }
-    .controls-bar { flex-wrap: wrap; gap: 8px; }
-    .my-schedule-grid { grid-template-columns: 1fr; }
-    header { padding: 0 16px; }
-    .header-right .user-chip span { display: none; }
-  }
-  /* ── Responsive navigation and accessibility refinements ── */
-  :root {
-    --accent: #8d9bff;
-    --accent-dim: #39468f;
-    --accent-glow: rgba(141,155,255,.16);
-    --panel-glass: rgba(21,26,36,.88);
-    --shadow-card: 0 2px 8px rgba(0,0,0,.24), 0 14px 36px rgba(0,0,0,.2);
-  }
-  body {
-    background:
-      radial-gradient(900px 500px at 78% -10%, rgba(59,130,246,.10), transparent 65%),
-      radial-gradient(700px 480px at -15% 38%, rgba(124,140,255,.08), transparent 62%),
-      var(--bg);
-  }
-  header {
-    background: rgba(15,19,25,.88);
-    border-bottom-color: rgba(105,126,158,.22);
-    backdrop-filter: blur(18px) saturate(140%);
-  }
-  .panel {
-    background: linear-gradient(145deg, rgba(25,32,46,.96), rgba(17,22,32,.96));
-    border-color: rgba(105,126,158,.24);
-    box-shadow: var(--shadow-card);
-  }
-  .panel-header { background: linear-gradient(90deg, rgba(124,140,255,.045), transparent 65%); }
-  button, select, input { min-height: 38px; }
-  button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible, [tabindex]:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
-  }
-  .skip-link {
-    position: fixed; top: 8px; left: 8px; z-index: 2000;
-    transform: translateY(-160%); padding: 10px 14px;
-    border-radius: 8px; background: var(--accent); color: #0b1020;
-    font-weight: 700; text-decoration: none;
-  }
-  .skip-link:focus { transform: translateY(0); }
-  .mobile-nav {
-    display: none;
-    align-items: center;
-    gap: 6px;
-    padding: 9px 12px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    background: rgba(15,19,25,.92);
-    border-bottom: 1px solid var(--border);
-    scrollbar-width: thin;
-    position: sticky;
-    top: 56px;
-    z-index: 90;
-    backdrop-filter: blur(16px);
-  }
-  .mobile-nav .nav-btn {
-    width: auto; flex: 0 0 auto; min-height: 40px;
-    padding: 8px 13px; border: 1px solid transparent;
-    border-radius: 8px; white-space: nowrap;
-  }
-  .mobile-nav .nav-btn.active {
-    border: 1px solid rgba(124,140,255,.34);
-    background: rgba(124,140,255,.12);
-  }
-  .staff-actions, .swap-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .staff-actions button, .swap-actions button {
-    min-height: 34px; font-size: 11px; padding: 5px 9px;
-  }
-  .warnings-banner p { margin: 4px 0 0; white-space: pre-line; }
-  .modal-backdrop { overflow-y: auto; }
-  .modal { max-height: min(90vh, 720px); overflow-y: auto; }
-  .schedule { min-width: max-content; }
-  .schedule .name-col { min-width: 148px; }
-  .empty-state { color: var(--text-2); }
-  .empty-state .empty-hint { color: var(--text-3); }
-  @media (max-width: 768px) {
-    .app-body { display: flex; flex-direction: column; }
-    aside { display: none; }
-    .mobile-nav { display: flex; }
-    main { padding: 16px 12px 36px; }
-    header { padding: 0 12px; height: 56px; }
-    .header-left { gap: 9px; }
-    .wordmark { font-size: 14px; }
-    .header-right { gap: 6px; }
-    .header-right .user-chip span { display: none; }
-    .controls-bar { gap: 8px; padding-bottom: 12px; }
-    .controls-bar .ctrl-group { flex: 1 1 130px; }
-    .controls-bar select, .controls-bar input { min-width: 0; width: 100%; }
-    .controls-bar > button { flex: 1 1 auto; }
-    .page-title { align-items: flex-start; flex-direction: column; gap: 3px; margin-bottom: 14px; }
-    .panel { border-radius: 10px; }
-    .panel-header { padding: 12px 13px; }
-    .filter-bar { overflow-x: auto; }
-    .swap-row { align-items: flex-start; flex-wrap: wrap; padding: 12px; }
-    .swap-row .swap-detail { flex: 1 1 calc(100% - 90px); }
-    .swap-actions { width: 100%; justify-content: flex-end; }
-    .leave-form { align-items: stretch; }
-    .leave-form select, .leave-form input { flex: 1 1 140px; min-width: 0; }
-    .leave-form button { flex: 1 1 100%; }
-    .staff-table { min-width: 680px; }
-    .coverage-row { padding: 10px 12px; }
-    #toastContainer { left: 12px; right: 12px; bottom: 12px; }
-    .toast { max-width: none; }
-  }
-  @media (max-width: 420px) {
-    .dept-badge { font-size: 9px; padding: 3px 6px; }
-    .role-pill { display: none; }
-    .login-card { padding: 24px 20px; }
-    .my-schedule-grid { padding: 10px; }
-    .my-shift-row { gap: 7px; padding: 8px; }
-    .my-shift-row .shift-date { width: 74px; }
-    .controls-bar .ctrl-label { font-size: 10px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      scroll-behavior: auto !important;
-      animation-duration: .01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: .01ms !important;
-    }
-  }
-
-  .metrics-grid {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 10px;
-    margin: 0 0 18px;
-  }
-  .metric-card {
-    min-width: 0;
-    padding: 14px 16px;
-    border: 1px solid rgba(105,126,158,.24);
-    border-radius: 10px;
-    background: linear-gradient(145deg, rgba(31,42,60,.82), rgba(18,24,35,.94));
-    box-shadow: 0 8px 22px rgba(0,0,0,.16);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .metric-label {
-    color: var(--text-2); font: 600 10px var(--font-mono);
-    letter-spacing: .08em; text-transform: uppercase;
-  }
-  .metric-card strong {
-    color: var(--text); font: 600 26px var(--font-mono);
-    letter-spacing: -.04em; line-height: 1.25;
-  }
-  .metric-note { color: var(--text-3); font-size: 10px; }
-  #staffSearch { min-width: 180px; }
-  @media (max-width: 900px) {
-    .metrics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  }
-  @media (max-width: 540px) {
-    .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .metric-card { padding: 11px 12px; }
-    .metric-card strong { font-size: 23px; }
-    #staffSearch { min-width: 100%; }
-  }
-
-
-  /* ── Premium adaptive visual system ─────────────────────── */
-  :root {
-    color-scheme: dark;
-    --bg: #080d18;
-    --bg-2: rgba(12,19,34,.88);
-    --panel: rgba(17,27,46,.88);
-    --panel-2: rgba(25,39,64,.86);
-    --panel-3: rgba(34,51,80,.96);
-    --border: rgba(133,164,211,.18);
-    --border-2: rgba(151,183,231,.3);
-    --text: #edf4ff;
-    --text-2: #aabbd5;
-    --text-3: #7185a5;
-    --accent: #b7a2ff;
-    --accent-dim: #493b79;
-    --accent-glow: rgba(183,162,255,.16);
-    --blue: #7db9ff;
-    --shadow-card: 0 16px 42px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.045);
-    --radius: 10px;
-    --radius-lg: 16px;
-  }
-  html { background: var(--bg); }
-  body {
-    background:
-      radial-gradient(ellipse at 8% -12%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 42%),
-      radial-gradient(ellipse at 94% 5%, color-mix(in srgb, var(--blue) 13%, transparent), transparent 38%),
-      linear-gradient(145deg, var(--bg), #080d18 58%, var(--bg-2));
-    background-attachment: fixed;
-  }
-  body::before {
-    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
-    opacity: .18;
-    background-image: linear-gradient(rgba(160,190,230,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(160,190,230,.045) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: linear-gradient(to bottom, black, transparent 82%);
-  }
-  header {
-    background: color-mix(in srgb, var(--bg-2) 84%, transparent);
-    border-bottom-color: var(--border);
-    box-shadow: 0 8px 28px rgba(0,0,0,.16);
-    backdrop-filter: blur(22px) saturate(150%);
-    -webkit-backdrop-filter: blur(22px) saturate(150%);
-  }
-  .wordmark { text-shadow: 0 0 24px color-mix(in srgb, var(--accent) 28%, transparent); }
-  aside { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 66%, transparent), transparent); border-right-color: var(--border); }
-  .nav-btn { transition: background .24s ease, color .24s ease, padding-left .24s cubic-bezier(.2,.8,.2,1), box-shadow .24s ease; }
-  .nav-btn:hover { padding-left: 20px; }
-  .nav-btn.active { box-shadow: inset 3px 0 var(--accent), 0 0 26px var(--accent-glow); border-left: 0; }
-  .panel, .login-card, .modal, .loading-card {
-    background: linear-gradient(145deg, color-mix(in srgb, var(--panel) 94%, white 2%), color-mix(in srgb, var(--panel) 94%, var(--accent) 2%));
-    border-color: var(--border-2);
-    box-shadow: var(--shadow-card);
-    backdrop-filter: blur(18px) saturate(135%);
-    -webkit-backdrop-filter: blur(18px) saturate(135%);
-  }
-  .panel { transition: border-color .28s ease, box-shadow .28s ease, transform .28s cubic-bezier(.2,.8,.2,1); }
-  .panel:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--border-2)); box-shadow: 0 20px 48px rgba(0,0,0,.3), 0 0 28px var(--accent-glow), inset 0 1px rgba(255,255,255,.055); }
-  .metric-card {
-    position: relative; overflow: hidden;
-    background: linear-gradient(135deg, color-mix(in srgb, var(--panel-2) 90%, var(--accent) 10%), color-mix(in srgb, var(--panel) 96%, var(--blue) 4%));
-    border-color: var(--border-2); border-radius: 13px;
-    box-shadow: 0 12px 30px rgba(0,0,0,.2), inset 0 1px rgba(255,255,255,.07);
-    transition: transform .32s cubic-bezier(.2,.8,.2,1), border-color .32s, box-shadow .32s;
-    animation: metric-arrive .65s both;
-  }
-  .metric-card::after { content:""; position:absolute; inset:-80% -30%; background: linear-gradient(105deg, transparent 42%, rgba(255,255,255,.07) 50%, transparent 58%); transform: translateX(-55%) rotate(8deg); transition: transform .8s ease; pointer-events:none; }
-  .metric-card:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--accent) 65%, white 8%); box-shadow: 0 18px 38px rgba(0,0,0,.28), 0 0 24px var(--accent-glow); }
-  .metric-card:hover::after { transform: translateX(55%) rotate(8deg); }
-  .metric-card strong { letter-spacing: -.055em; text-shadow: 0 0 26px var(--accent-glow); }
-  button, select, input { transition: background .22s ease, border-color .22s ease, color .22s ease, box-shadow .22s ease, transform .22s ease; }
-  button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 7px 18px rgba(0,0,0,.18); }
-  button.primary { background: linear-gradient(115deg, var(--accent-dim), color-mix(in srgb, var(--accent-dim) 70%, var(--blue) 30%)); }
-  button.primary:hover:not(:disabled) { box-shadow: 0 0 24px var(--accent-glow); }
-  input:focus, select:focus { box-shadow: 0 0 0 3px var(--accent-glow), 0 0 22px var(--accent-glow); }
-  .tab-pane:not(.hidden) { animation: workspace-enter .42s cubic-bezier(.2,.8,.2,1) both; }
-  .page-title h1 { letter-spacing: -.035em; text-shadow: 0 5px 28px rgba(0,0,0,.24); }
-  .theme-control { display:flex; align-items:center; gap:7px; color:var(--text-3); font:600 9px var(--font-mono); letter-spacing:.09em; text-transform:uppercase; }
-  .theme-control select { max-width:116px; padding:6px 8px; font-size:11px; border-radius:8px; background:var(--panel-2); border-color:var(--border-2); }
-  .theme-control select:hover { border-color:var(--accent); }
-  @keyframes workspace-enter { from { opacity:0; transform:translateY(9px) scale(.995); filter:blur(3px); } to { opacity:1; transform:translateY(0) scale(1); filter:blur(0); } }
-  @keyframes metric-arrive { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
-  [data-theme="obsidian"] { --bg:#090b12; --bg-2:#111522; --panel:#171c2a; --panel-2:#222a3d; --panel-3:#303a52; --accent:#b7a2ff; --accent-dim:#493b79; --accent-glow:rgba(183,162,255,.16); --blue:#91a9ff; --c-day:#345b91; --c-night:#684c9b; }
-  [data-theme="amethyst"] { --bg:#100b1b; --bg-2:#1a1028; --panel:#211632; --panel-2:#302044; --panel-3:#422b5b; --accent:#e1a6ff; --accent-dim:#713f86; --accent-glow:rgba(225,166,255,.16); --blue:#9c9bff; --c-day:#3f5c9b; --c-night:#754b9c; }
-  [data-theme="ember"] { --bg:#160d0b; --bg-2:#21120f; --panel:#2a1916; --panel-2:#3a211b; --panel-3:#4b2c22; --accent:#ffbd83; --accent-dim:#8a482b; --accent-glow:rgba(255,189,131,.16); --blue:#e6a17b; --c-day:#8a552e; --c-night:#70406e; --c-leave:#81402d; }
-  [data-theme="arctic"] { --bg:#07131c; --bg-2:#0c202d; --panel:#102735; --panel-2:#183748; --panel-3:#24485b; --accent:#79dcff; --accent-dim:#155b75; --accent-glow:rgba(121,220,255,.16); --blue:#9abfff; --c-day:#285f91; --c-night:#4d5798; }
-  @media (max-width: 700px) {
-    .theme-control { gap:4px; }
-    .theme-control > span { display:none; }
-    .theme-control select { max-width:94px; }
-    header { gap:6px; }
-    .header-right { gap:6px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .panel, .metric-card, .nav-btn, button, .tab-pane { animation:none !important; transition:none !important; }
-    .metric-card:hover { transform:none; }
-  }
-
-</style>
+  <link rel="stylesheet" href="/precision.css" />
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -1018,7 +28,7 @@
 <!-- Login screen -->
 <div id="loginScreen" class="login-wrap" role="main">
   <div class="login-card">
-    <div class="login-logo">ROC&nbsp;SHIFT&nbsp;SCHEDULER</div>
+    <div class="login-logo">Shifts<span>Route</span></div>
     <div class="login-sub">ISOC &amp; SCE/SCM Desk · Operations Centre</div>
 
     <label for="personSelect">Who are you?</label>
@@ -1041,7 +51,13 @@
 <div id="app" class="hidden">
   <header>
     <div class="header-left">
-      <span class="wordmark" aria-label="ROC Shift Scheduler">ROC <span style="color:var(--text-2);font-weight:400;letter-spacing:.03em;">SHIFT</span></span>
+      <span class="wordmark" aria-label="ShiftsRoute">
+        <svg class="brand-mark" aria-hidden="true" viewBox="0 0 24 24" fill="none">
+          <path d="M6 18v-4a4 4 0 0 1 4-4h4a4 4 0 0 0 4-4V5" />
+          <circle cx="6" cy="18" r="2" /><circle cx="18" cy="5" r="2" />
+        </svg>
+        <span class="brand-name">Shifts<span>Route</span></span>
+      </span>
       <span id="deptBadge" class="dept-badge">–</span>
     </div>
     <div class="header-right">
@@ -1049,7 +65,7 @@
         <span>Signed in as <b id="meName"></b></span>
       </div>
       <span id="meRolePill" class="role-pill"></span>
-      <label class="theme-control" for="themeSelect"><span>Theme</span>
+      <label class="theme-control" for="themeSelect"><span>Appearance</span>
         <select id="themeSelect" aria-label="Choose interface theme">
           <option value="aurora">Aurora</option>
           <option value="obsidian">Obsidian</option>
@@ -1063,31 +79,29 @@
   </header>
 
   <div class="app-body">
-    <aside>
+    <aside aria-label="Workspace navigation">
       <div class="nav-section-label">My Workspace</div>
-      <button class="nav-btn" data-tab="mine">My Schedule</button>
-      <button class="nav-btn" data-tab="myLeave">My Leave</button>
-      <button class="nav-btn" data-tab="swaps">Shift Swaps</button>
+      <button type="button" class="nav-btn" data-tab="mine"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3M8 16.5h3"/></svg><span>My Schedule</span></button>
+      <button type="button" class="nav-btn" data-tab="myLeave"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 14l2 2 4-4"/></svg><span>My Leave</span></button>
+      <button type="button" class="nav-btn" data-tab="swaps"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4M4 7h16M8 21l-4-4 4-4M20 17H4"/></svg><span>Shift Swaps</span></button>
 
       <div class="nav-section-label admin-only hidden" style="margin-top:8px;">Admin</div>
-      <button class="nav-btn admin-only hidden" data-tab="team">Team Grid</button>
-      <button class="nav-btn admin-only hidden" data-tab="leave">Leave Manager</button>
-      <button class="nav-btn admin-only hidden" data-tab="staff">Staff Manager</button>
-    <button class="nav-btn workforce-admin-only hidden" data-tab="duty">Duty Ops Command</button>
-    <button class="nav-btn workforce-hr-only hidden" data-tab="hr">Human Resources</button>
-      <button class="nav-btn workforce-admin-only hidden" data-tab="duty">Duty Ops Command</button>
-      <button class="nav-btn workforce-hr-only hidden" data-tab="hr">Human Resources</button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="team"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Team Grid</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="leave"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 14h2M13 14h3M8 17h8"/></svg><span>Leave Manager</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="staff"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7.5" r="3.5"/><path d="M17 4.5a3.5 3.5 0 0 1 0 6.5M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35"/></svg><span>Staff Manager</span></button>
+      <button type="button" class="nav-btn workforce-admin-only hidden" data-tab="duty"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v5c0 5.1-3.4 8.6-8 10-4.6-1.4-8-4.9-8-10V6l8-3z"/><path d="M8.5 12l2.2 2.2 4.8-5"/></svg><span>Duty Ops Command</span></button>
+      <button type="button" class="nav-btn workforce-hr-only hidden" data-tab="hr"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2"/><circle cx="10" cy="9" r="2.2"/><path d="M7 16c.7-1.7 1.7-2.5 3-2.5s2.3.8 3 2.5M15 9h2.5M15 13h2.5M15 17h2.5"/></svg><span>Human Resources</span></button>
     </aside>
 
-    <nav class="mobile-nav" aria-label="Primary navigation">
-      <button class="nav-btn" data-tab="mine">My Schedule</button>
-      <button class="nav-btn" data-tab="myLeave">My Leave</button>
-      <button class="nav-btn" data-tab="swaps">Shift Swaps</button>
-      <button class="nav-btn admin-only hidden" data-tab="team">Team Grid</button>
-      <button class="nav-btn admin-only hidden" data-tab="leave">Leave Manager</button>
-      <button class="nav-btn admin-only hidden" data-tab="staff">Staff Manager</button>
-      <button class="nav-btn workforce-admin-only hidden" data-tab="duty">Duty Ops Command</button>
-      <button class="nav-btn workforce-hr-only hidden" data-tab="hr">Human Resources</button>
+    <nav class="mobile-nav" aria-label="Primary navigation; scroll horizontally for more workspaces">
+      <button type="button" class="nav-btn" data-tab="mine"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3M8 16.5h3"/></svg><span>My Schedule</span></button>
+      <button type="button" class="nav-btn" data-tab="myLeave"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 14l2 2 4-4"/></svg><span>My Leave</span></button>
+      <button type="button" class="nav-btn" data-tab="swaps"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4M4 7h16M8 21l-4-4 4-4M20 17H4"/></svg><span>Shift Swaps</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="team"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Team Grid</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="leave"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 14h2M13 14h3M8 17h8"/></svg><span>Leave Manager</span></button>
+      <button type="button" class="nav-btn admin-only hidden" data-tab="staff"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7.5" r="3.5"/><path d="M17 4.5a3.5 3.5 0 0 1 0 6.5M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35"/></svg><span>Staff Manager</span></button>
+      <button type="button" class="nav-btn workforce-admin-only hidden" data-tab="duty"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v5c0 5.1-3.4 8.6-8 10-4.6-1.4-8-4.9-8-10V6l8-3z"/><path d="M8.5 12l2.2 2.2 4.8-5"/></svg><span>Duty Ops Command</span></button>
+      <button type="button" class="nav-btn workforce-hr-only hidden" data-tab="hr"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2"/><circle cx="10" cy="9" r="2.2"/><path d="M7 16c.7-1.7 1.7-2.5 3-2.5s2.3.8 3 2.5M15 9h2.5M15 13h2.5M15 17h2.5"/></svg><span>Human Resources</span></button>
     </nav>
 
     <main id="mainContent" tabindex="-1">
@@ -1095,8 +109,8 @@
         <div class="hero-orbit hero-orbit-one" aria-hidden="true"></div>
         <div class="hero-orbit hero-orbit-two" aria-hidden="true"></div>
         <div class="hero-copy">
-          <div class="hero-eyebrow"><span class="hero-live-dot" aria-hidden="true"></span><span>OPERATIONS WORKSPACE</span><span class="hero-eyebrow-divider">/</span><span id="heroDepartment">ISOC</span></div>
-          <h1 id="workspaceTitle">Clarity across every shift.</h1>
+          <div class="hero-eyebrow"><span class="hero-marker" aria-hidden="true"></span><span>WORKFORCE OPERATIONS</span><span class="hero-eyebrow-divider">/</span><span id="heroDepartment">ISOC</span></div>
+          <h1 id="workspaceTitle">Every shift, accounted for.</h1>
           <p id="heroDescription">Your operational picture, schedules and team coordination in one place.</p>
           <div class="hero-actions">
             <button type="button" class="hero-action-primary" data-hero-tab="mine">My schedule <span aria-hidden="true">↗</span></button>
@@ -1293,7 +307,7 @@
             <label class="ctrl-label" for="dutyReliefDept">Receiving desk</label><select id="dutyReliefDept" required></select>
             <label class="ctrl-label" for="dutyReliefShift">Required shift</label><select id="dutyReliefShift" required></select>
             <label class="ctrl-label" for="dutyReliefDate">Deployment date</label><input id="dutyReliefDate" type="date" required />
-            <label class="ctrl-label" for="dutyReliefReason">Operational necessity (required)</label><input id="dutyReliefReason" maxlength="1000" minlength="12" placeholder="Explain the shortage and why home-team staffing is insufficient" required />
+            <label class="ctrl-label" for="dutyReliefReason">Operational necessity (required)</label><input type="text" id="dutyReliefReason" maxlength="1000" minlength="12" placeholder="Explain the shortage and why home-team staffing is insufficient" required />
             <button class="primary" type="submit">Request controlled relief</button>
           </form>
           <div id="dutyReliefRows" class="leave-list"><p class="muted">No cross-desk relief deployments requested for this month.</p></div>
@@ -1324,7 +338,7 @@
             <label><input id="hrQualDay" type="checkbox" checked /> Day shift</label>
             <label><input id="hrQualNight" type="checkbox" /> Night shift</label>
             <label class="ctrl-label" for="hrQualFrom">Effective from</label><input id="hrQualFrom" type="date" required />
-            <label class="ctrl-label" for="hrQualNote">Approval / training reference</label><input id="hrQualNote" maxlength="500" placeholder="Training record or approval note" />
+            <label class="ctrl-label" for="hrQualNote">Approval / training reference</label><input type="text" id="hrQualNote" maxlength="500" placeholder="Training record or approval note" />
             <button class="primary" type="submit">Save qualification</button>
           </form>
           <div id="hrQualificationRows" class="leave-list"></div>
@@ -1359,7 +373,7 @@
           <form id="hrTraineeForm" class="leave-form">
             <label class="ctrl-label" for="hrTraineeStaff">Employee</label><select id="hrTraineeStaff" required></select>
             <label class="ctrl-label" for="hrTraineeDate">Training date</label><input id="hrTraineeDate" type="date" required />
-            <label class="ctrl-label" for="hrTraineeReason">Training / supervisor reference</label><input id="hrTraineeReason" minlength="12" maxlength="1000" placeholder="Enter training cohort or supervisor and purpose" required />
+            <label class="ctrl-label" for="hrTraineeReason">Training / supervisor reference</label><input type="text" id="hrTraineeReason" minlength="12" maxlength="1000" placeholder="Enter training cohort or supervisor and purpose" required />
             <button class="primary" type="submit">Record trainee day</button>
           </form>
           <div id="hrTraineeRows" class="leave-list"><p class="muted">No training assignments recorded for this month.</p></div>
@@ -1372,7 +386,7 @@
             <label class="ctrl-label" for="hrRotationDept">Home desk</label><select id="hrRotationDept" required></select>
             <label class="ctrl-label" for="hrRotationEffective">Effective from</label><input id="hrRotationEffective" type="date" required />
             <label class="ctrl-label" for="hrRotationAnchor">Cycle anchor date</label><input id="hrRotationAnchor" type="date" required />
-            <label class="ctrl-label" for="hrRotationCodes">Rotation cycle (comma-separated)</label><input id="hrRotationCodes" minlength="1" maxlength="150" placeholder="D,D,N,N,O,O,O" required />
+            <label class="ctrl-label" for="hrRotationCodes">Rotation cycle (comma-separated)</label><input type="text" id="hrRotationCodes" minlength="1" maxlength="150" placeholder="D,D,N,N,O,O,O" required />
             <button class="primary" type="submit">Save rotation pattern</button>
           </form>
           <div id="hrRotationRows" class="leave-list"><p class="muted">No effective rotation patterns configured.</p></div>
@@ -1411,7 +425,7 @@
 <div id="hrAddModal" class="modal-backdrop hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="hrAddTitle">
     <h3 id="hrAddTitle">Onboard employee</h3>
-    <label for="hrNewName">Full name</label><input id="hrNewName" maxlength="120" required />
+    <label for="hrNewName">Full name</label><input type="text" id="hrNewName" maxlength="120" required />
     <label for="hrNewDepartment">Home team</label><select id="hrNewDepartment"><option value="ISOC">ISOC</option><option value="SCE">SCE / SCM</option></select>
     <p class="muted">New employees are not schedulable until HR records their verified department and shift qualifications.</p>
     <div class="modal-actions"><button id="hrCancelAdd" class="ghost" type="button">Cancel</button><button id="hrConfirmAdd" class="primary" type="button">Create employee record</button></div>
@@ -1483,35 +497,3 @@
 <script type="module" src="/app.js"></script>
 </body>
 </html>
-
-<style>
-/* Workforce workspaces: sapphire/violet command surfaces; no green or teal accents. */
-#tab-duty .panel, #tab-hr .panel { background:linear-gradient(145deg,rgba(22,30,49,.94),rgba(13,19,33,.96)); border-color:rgba(124,140,255,.24); }
-#tab-duty .metrics-grid, #tab-hr .metrics-grid { margin-bottom:18px; }
-#tab-duty .list-row, #tab-hr .list-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 14px; border-bottom:1px solid var(--border); }
-#tab-duty .list-row strong, #tab-hr .list-row strong { color:var(--text); min-width:110px; }
-#tab-duty .muted, #tab-hr .muted { color:var(--text-2); }
-#tab-hr form.leave-form, #tab-duty form.leave-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; align-items:end; }
-#tab-hr form.leave-form label, #tab-duty form.leave-form label { color:var(--text-2); }
-#tab-hr form.leave-form input, #tab-hr form.leave-form select,
-#tab-duty form.leave-form input, #tab-duty form.leave-form select { min-width:0; }
-#tab-duty .relief-panel { border-color:rgba(255,183,102,.38); background:linear-gradient(145deg,rgba(43,31,41,.97),rgba(14,20,36,.98)); }
-#tab-duty .relief-panel .primary { background:linear-gradient(110deg,#8055e8,#d18b52); }
-.roster-origin { display:block; margin-top:3px; color:var(--accent); font-size:10px; font-weight:700; letter-spacing:.03em; }
-td.cross-team { background:rgba(124,140,255,.055); }
-.cell.shift-PL, .cell.shift-ML, .cell.shift-SL, .cell.shift-T, .cell.shift-FSA { font-weight:800; letter-spacing:.02em; }
-.cell.shift-PL { color:#f5c16c; background:rgba(245,193,108,.13); border-color:rgba(245,193,108,.35); }
-.cell.shift-ML { color:#f2a7d3; background:rgba(242,167,211,.13); border-color:rgba(242,167,211,.35); }
-.cell.shift-SL { color:#ff9d85; background:rgba(255,157,133,.13); border-color:rgba(255,157,133,.35); }
-.cell.shift-T { color:#a9baff; background:rgba(129,154,255,.14); border-color:rgba(129,154,255,.4); }
-.cell.shift-FSA { color:#f1bd8e; background:rgba(241,189,142,.14); border-color:rgba(241,189,142,.4); }
-.code-badge.shift-PL { color:#f5c16c; background:rgba(245,193,108,.14); }
-.code-badge.shift-ML { color:#f2a7d3; background:rgba(242,167,211,.14); }
-.code-badge.shift-SL { color:#ff9d85; background:rgba(255,157,133,.14); }
-.code-badge.shift-T { color:#a9baff; background:rgba(129,154,255,.14); }
-.code-badge.shift-FSA { color:#f1bd8e; background:rgba(241,189,142,.14); }
-@media(max-width:700px) {
-  #tab-hr form.leave-form, #tab-duty form.leave-form { grid-template-columns:1fr 1fr; }
-  #tab-duty .relief-panel #dutyReliefReason { grid-column:1/-1; }
-}
-</style>

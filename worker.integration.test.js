@@ -764,7 +764,7 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
       method: 'POST', headers: { cookie: mercyCookie, 'content-type': 'application/json' },
       body: JSON.stringify({
         staff_id: 'cate', department_id: 'ISOC',
-        effective_from: '2026-12-01', anchor_date: '2026-12-01',
+        effective_from: '2026-12-03', anchor_date: '2026-12-03',
         cycle_codes: ['D','D','D','D','O','O','O','O','N','N','N','N','O','O','O','O'],
       }),
     });
@@ -777,16 +777,16 @@ test('real Worker + isolated local D1: enrollment, authentication, authorization
     const rotatedIsoc = await generateDepartment('ISOC');
     const cateAssignments = new Map(rotatedIsoc.assignments.filter(row => row.staff_id === 'cate').map(row => [row.date,row.shift_code]));
     const cateCycle = ['D','D','D','D','O','O','O','O','N','N','N','N','O','O','O','O'];
-    for (let day = 1; day <= 16; day++) {
+    for (let day = 3; day <= 18; day++) {
       const date = '2026-12-' + String(day).padStart(2,'0');
-      assert.equal(cateAssignments.get(date), cateCycle[(day-1)%cateCycle.length], 'Cate rotation day ' + date);
+      assert.equal(cateAssignments.get(date), cateCycle[(day-3)%cateCycle.length], 'Cate rotation day ' + date);
     }
     // The custom HR cycle is a December-only fixture. Close its effective
     // window after verifying the December anchor so it cannot distort the
     // independent February staffing-floor regression below.
     wrangler(['d1','execute',database,'--local','--command',
       "UPDATE workforce_rotation_patterns SET effective_to='2026-12-31' " +
-      "WHERE staff_id='cate' AND department_id='ISOC' AND effective_from='2026-12-01' AND effective_to IS NULL;"
+      "WHERE staff_id='cate' AND department_id='ISOC' AND effective_from='2026-12-03' AND effective_to IS NULL;"
     ], persistDir);
     const februaryRotationList = await fetch(baseUrl + '/api/workforce/rotation-patterns?month=2027-02', {
       headers: { cookie: mercyCookie },
