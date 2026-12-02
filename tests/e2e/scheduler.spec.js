@@ -80,7 +80,7 @@ test('admin can sign in, navigate to staff management, and filter the directory 
 
   await expect(page.locator('#app')).toBeVisible();
   await expect(page.locator('#workspaceHero')).toBeVisible();
-  await expect(page.locator('#workspaceTitle')).toHaveText('Clarity across every shift.');
+  await expect(page.locator('#workspaceTitle')).toHaveText('Every shift, accounted for.');
   await expect(page.locator('#heroDepartment')).toHaveText('ISOC');
   await expect(page.locator('#heroStaffCount')).toHaveText('3');
   await expect(page.locator('#heroAssignmentCount')).toHaveText('0');
