@@ -77,7 +77,8 @@ test('ShiftsRoute operations UI has one coherent stylesheet and unique navigatio
   assert.equal(html.split('href="/precision.css"').length - 1, 1, 'load exactly one application stylesheet');
   assert.ok(html.indexOf('href="/precision.css"') > html.indexOf('<meta name="viewport"'));
   assert.doesNotMatch(html, /href="\/premium\.css"/, 'obsolete premium stylesheet must not compete with the precision system');
-  assert.doesNotMatch(html, /<input(?![^>]*\\btype=)[^>]*>/i, 'all inputs must declare an explicit semantic type');
+  const inputTags = html.split('<input ').slice(1).map(tag => tag.split('>')[0]);
+  assert.ok(inputTags.every(tag => tag.includes('type=')), 'all inputs must declare an explicit semantic type');
   assert.ok(html.trimEnd().endsWith('</html>'));
   assert.doesNotMatch(html.slice(html.indexOf('</html>')), /<style/i);
   for (const tab of ['mine', 'myLeave', 'swaps', 'team', 'leave', 'staff', 'duty', 'hr']) {
