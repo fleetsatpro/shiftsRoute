@@ -174,12 +174,22 @@ test('admin can sign in, navigate to staff management, and filter the directory 
   await expect(page.locator('#staffTableBody tr')).toHaveCount(3);
   const staffToolbar = await page.evaluate(() => {
     const panel = document.querySelector('#tab-staff .panel-header').getBoundingClientRect();
-    const search = document.querySelector('#staffSearch').getBoundingClientRect();
+    const searchNode = document.querySelector('#staffSearch');
+    const search = searchNode.getBoundingClientRect();
+    const style = getComputedStyle(searchNode);
     const add = document.querySelector('#addStaffBtn').getBoundingClientRect();
-    return { panelRight: panel.right, searchRight: search.right, addLeft: add.left, addRight: add.right };
+    return {
+    panelRight: panel.right, searchRight: search.right, addLeft: add.left, addRight: add.right,
+    searchBackground: style.backgroundColor, searchColor: style.color,
+    searchBorderColor: style.borderTopColor, searchAppearance: style.appearance,
+    };
   });
   expect(staffToolbar.searchRight).toBeLessThanOrEqual(staffToolbar.addLeft + 1);
   expect(staffToolbar.addRight).toBeLessThanOrEqual(staffToolbar.panelRight - 4);
+    expect(staffToolbar.searchBackground).toBe('rgb(17, 28, 41)');
+    expect(staffToolbar.searchColor).toBe('rgb(237, 243, 250)');
+    expect(staffToolbar.searchBorderColor).toBe('rgba(160, 181, 208, 0.23)');
+    expect(staffToolbar.searchAppearance).toBe('none');
 
   await page.locator('#staffSearch').fill('Night Controller');
   await expect(page.locator('#staffTableBody tr:visible')).toHaveCount(1);

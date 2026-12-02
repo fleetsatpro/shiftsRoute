@@ -86,6 +86,8 @@ test('ShiftsRoute operations UI has one coherent stylesheet and unique navigatio
   assert.match(css, /:focus-visible/);
   assert.match(css, /max-height:\s*min\(45vh,\s*360px\)/);
   assert.match(css, /font-size:\s*16px/);
+  assert.ok(css.includes('input[type="search"] {'));
+  assert.match(css, /appearance:\s*none/);
   assert.match(css, /min-height:\s*44px/);
   assert.match(css, /--green:\s*#(?:35|3a|40|42|43|45|49|4a|4b|50|54|59|5c|60|66|6a|72|7a|80|88|90)[0-9a-f]{4,6}/i);
 });
